@@ -67,7 +67,8 @@ public final class TicketApprovalServlet extends HttpServlet {
                             : "Your approval stage was recorded; awaiting remaining department approvals.");
                 session.setAttribute("eitms.workflowSuccess", message);
             }
-            response.sendRedirect(request.getContextPath() + "/tickets/view?id=" + ticketId);
+            response.sendRedirect(request.getContextPath() + "/approvals?status="
+                    + ("REJECTED".equals(decision) ? "REJECTED" : "APPROVED"));
         } catch (SecurityException exception) {
             response.sendError(HttpServletResponse.SC_FORBIDDEN);
         } catch (WorkflowActionException exception) {

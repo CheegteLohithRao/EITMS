@@ -5,6 +5,9 @@
 <%@ include file="/WEB-INF/views/fragments/header.jspf" %>
 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
     <a class="text-link" href="${pageContext.request.contextPath}/tickets">&larr; Back to tickets</a>
+    <c:if test="${isHod}">
+        <a class="text-link" href="${pageContext.request.contextPath}/approvals">Back to approval queue</a>
+    </c:if>
     <span class="badge text-bg-light border"><c:out value="${summary.status}"/></span>
 </div>
 
@@ -175,15 +178,26 @@
                     <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
                     <input type="hidden" name="stageId" value="<c:out value='${workflow.pendingStageId}'/>">
                     <input type="hidden" name="cycleNumber" value="<c:out value='${workflow.currentCycleNumber}'/>">
+                    <input type="hidden" name="decision" value="APPROVED">
                     <div class="mb-3">
-                        <label class="form-label" for="remarks">Remarks / rejection reason</label>
-                        <textarea class="form-control" id="remarks" name="remarks" rows="3" maxlength="2000"
-                                  placeholder="Optional for approval; mandatory for rejection."></textarea>
+                        <label class="form-label" for="approvalRemarks">Approval remarks <span class="text-secondary fw-normal">(optional)</span></label>
+                        <textarea class="form-control" id="approvalRemarks" name="remarks" rows="3" maxlength="2000"></textarea>
                     </div>
-                    <div class="d-flex gap-2">
-                        <button class="btn btn-success flex-grow-1" type="submit" name="decision" value="APPROVED">Approve</button>
-                        <button class="btn btn-danger flex-grow-1" type="submit" name="decision" value="REJECTED">Reject</button>
+                    <button class="btn btn-success w-100" type="submit">Approve</button>
+                </form>
+                <hr>
+                <form method="post" action="${pageContext.request.contextPath}/tickets/decision">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="stageId" value="<c:out value='${workflow.pendingStageId}'/>">
+                    <input type="hidden" name="cycleNumber" value="<c:out value='${workflow.currentCycleNumber}'/>">
+                    <input type="hidden" name="decision" value="REJECTED">
+                    <div class="mb-3">
+                        <label class="form-label" for="rejectionReason">Rejection reason</label>
+                        <textarea class="form-control" id="rejectionReason" name="remarks" rows="3"
+                                  maxlength="2000" required></textarea>
                     </div>
+                    <button class="btn btn-danger w-100" type="submit">Reject</button>
                 </form>
             </section>
         </c:if>

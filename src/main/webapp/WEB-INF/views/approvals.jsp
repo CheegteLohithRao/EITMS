@@ -11,6 +11,13 @@
     <a class="btn btn-outline-secondary" href="${pageContext.request.contextPath}/dashboard">Back to dashboard</a>
 </section>
 
+<c:if test="${not empty workflowSuccess}">
+    <div class="alert alert-success" role="status"><c:out value="${workflowSuccess}"/></div>
+</c:if>
+<c:if test="${not empty workflowError}">
+    <div class="alert alert-danger" role="alert"><c:out value="${workflowError}"/></div>
+</c:if>
+
 <section class="content-card">
     <form method="get" action="${pageContext.request.contextPath}/approvals" class="row g-3 align-items-end mb-4">
         <div class="col-12 col-md-3">

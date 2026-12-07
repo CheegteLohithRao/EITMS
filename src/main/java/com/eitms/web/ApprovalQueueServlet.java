@@ -10,6 +10,7 @@ import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import java.io.IOException;
 import java.sql.SQLException;
@@ -55,6 +56,19 @@ public final class ApprovalQueueServlet extends HttpServlet {
             request.setAttribute("requestTypes", refDao.requestTypes());
             request.setAttribute("canSubmit", access.canSubmitFor(user.getHomeDepartmentId()));
             request.setAttribute("isHod", true);
+            HttpSession session = request.getSession(false);
+            if (session != null) {
+                Object success = session.getAttribute("eitms.workflowSuccess");
+                if (success instanceof String message) {
+                    request.setAttribute("workflowSuccess", message);
+                    session.removeAttribute("eitms.workflowSuccess");
+                }
+                Object error = session.getAttribute("eitms.workflowError");
+                if (error instanceof String message) {
+                    request.setAttribute("workflowError", message);
+                    session.removeAttribute("eitms.workflowError");
+                }
+            }
             request.getRequestDispatcher("/WEB-INF/views/approvals.jsp").forward(request, response);
         } catch (IllegalArgumentException exception) {
             response.sendError(HttpServletResponse.SC_BAD_REQUEST);
