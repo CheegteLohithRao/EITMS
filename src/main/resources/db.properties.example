@@ -1,0 +1,3 @@
+db.url=jdbc:mysql://localhost:3306/eitms_v2_validation?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+db.username=REPLACE_WITH_DATABASE_ACCOUNT
+db.password=REPLACE_WITH_LOCAL_PASSWORD

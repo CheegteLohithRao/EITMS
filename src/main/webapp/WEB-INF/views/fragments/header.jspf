@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><c:out value="${pageTitle}"/> | EITMS</title>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/bootstrap.css">
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/assets/app.css">
+</head>
+<body>
+<header class="site-header">
+    <nav class="container app-shell d-flex align-items-center justify-content-between gap-3 py-3">
+        <a class="brand-lockup" href="${pageContext.request.contextPath}/dashboard" aria-label="EITMS dashboard">
+            <span class="brand-mark">E</span>
+            <span><strong>EITMS</strong><small>Internal Ticket Management</small></span>
+        </a>
+        <div class="d-flex align-items-center flex-wrap justify-content-end gap-2">
+            <c:if test="${not empty requestScope['eitms.currentUser']}">
+                <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/dashboard">Dashboard</a>
+                <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/tickets">Tickets</a>
+                <c:if test="${isHod}">
+                    <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/approvals">Approvals</a>
+                </c:if>
+                <c:if test="${canSubmit}">
+                    <a class="btn btn-light btn-sm fw-semibold" href="${pageContext.request.contextPath}/tickets/new">New ticket</a>
+                </c:if>
+                <span class="small text-white-50 d-none d-lg-inline">
+                    <c:out value="${requestScope['eitms.currentUser'].fullName}"/>
+                </span>
+                <form method="post" action="${pageContext.request.contextPath}/logout" class="m-0">
+                    <input type="hidden" name="_csrf" value="<c:out value='${sessionScope["eitms.csrfToken"]}'/>">
+                    <button class="btn btn-outline-light btn-sm" type="submit">Sign out</button>
+                </form>
+            </c:if>
+            <c:if test="${empty requestScope['eitms.currentUser']}">
+                <a class="btn btn-light btn-sm fw-semibold" href="${pageContext.request.contextPath}/login">Sign in</a>
+            </c:if>
+        </div>
+    </nav>
+</header>
+<main class="container app-shell py-4 py-lg-5">
