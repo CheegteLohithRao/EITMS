@@ -17,6 +17,10 @@ public final class AccessContext {
         return roleAssignments;
     }
 
+    public List<PermissionGrant> getPermissionGrants() {
+        return permissionGrants;
+    }
+
     public boolean hasRole(String roleCode, long departmentId) {
         return roleAssignments.stream()
                 .anyMatch(assignment -> assignment.roleCode().equals(roleCode)
@@ -58,6 +62,6 @@ public final class AccessContext {
     public boolean canViewInternalComments(long departmentId, long userId, long assignedUserId) {
         return hasOrganizationRole("ADMIN")
                 || hasRole("HOD", departmentId)
-                || (userId == assignedUserId && hasRole("TECHNICIAN", departmentId));
+                || (userId == assignedUserId && AssignedWorkerPolicy.canWork(this, departmentId));
     }
 }

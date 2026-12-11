@@ -1,0 +1,39 @@
+warning: in the working copy of 'src/main/java/com/eitms/web/TicketCreateServlet.java', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/test/java/com/eitms/service/HodWorkflowIntegrationTest.java', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/src/main/java/com/eitms/service/TechnicianWorkflowService.java b/src/main/java/com/eitms/service/TechnicianWorkflowService.java[m
+[1mindex 2ea60ab..a0348e4 100644[m
+[1m--- a/src/main/java/com/eitms/service/TechnicianWorkflowService.java[m
+[1m+++ b/src/main/java/com/eitms/service/TechnicianWorkflowService.java[m
+[36m@@ -9,7 +9,6 @@[m [mimport com.eitms.security.SessionUser;[m
+ import java.sql.Connection;[m
+ import java.sql.SQLException;[m
+ import java.time.Instant;[m
+[31m-import java.util.ArrayList;[m
+ import java.util.LinkedHashSet;[m
+ import java.util.List;[m
+ import java.util.Set;[m
+[1mdiff --git a/src/main/java/com/eitms/web/TicketCreateServlet.java b/src/main/java/com/eitms/web/TicketCreateServlet.java[m
+[1mindex 4bb6d82..ec9ff8e 100644[m
+[1m--- a/src/main/java/com/eitms/web/TicketCreateServlet.java[m
+[1m+++ b/src/main/java/com/eitms/web/TicketCreateServlet.java[m
+[36m@@ -17,8 +17,6 @@[m [mimport jakarta.servlet.http.HttpServletResponse;[m
+ import jakarta.servlet.http.HttpSession;[m
+ [m
+ import java.io.IOException;[m
+[31m-import java.net.URLEncoder;[m
+[31m-import java.nio.charset.StandardCharsets;[m
+ import java.sql.SQLException;[m
+ import java.util.LinkedHashMap;[m
+ import java.util.LinkedHashSet;[m
+[1mdiff --git a/src/test/java/com/eitms/service/HodWorkflowIntegrationTest.java b/src/test/java/com/eitms/service/HodWorkflowIntegrationTest.java[m
+[1mindex 78724af..48b7779 100644[m
+[1m--- a/src/test/java/com/eitms/service/HodWorkflowIntegrationTest.java[m
+[1m+++ b/src/test/java/com/eitms/service/HodWorkflowIntegrationTest.java[m
+[36m@@ -24,7 +24,6 @@[m [mimport java.util.List;[m
+ [m
+ import static org.junit.jupiter.api.Assertions.assertEquals;[m
+ import static org.junit.jupiter.api.Assertions.assertFalse;[m
+[31m-import static org.junit.jupiter.api.Assertions.assertNotEquals;[m
+ import static org.junit.jupiter.api.Assertions.assertNotNull;[m
+ import static org.junit.jupiter.api.Assertions.assertNull;[m
+ import static org.junit.jupiter.api.Assertions.assertThrows;[m
