@@ -3,7 +3,9 @@ package com.eitms.web;
 import com.eitms.dao.HodWorkflowDao;
 import com.eitms.dao.ReferenceDataDao;
 import com.eitms.model.ApprovalQueueFilter;
+import com.eitms.model.ApprovalBulkResult;
 import com.eitms.security.AccessContext;
+import com.eitms.security.CsrfTokens;
 import com.eitms.security.SessionUser;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -56,7 +58,8 @@ public final class ApprovalQueueServlet extends HttpServlet {
             request.setAttribute("requestTypes", refDao.requestTypes());
             request.setAttribute("canSubmit", access.canSubmitFor(user.getHomeDepartmentId()));
             request.setAttribute("isHod", true);
-            HttpSession session = request.getSession(false);
+            HttpSession session = request.getSession(true);
+            request.setAttribute(WebAttributes.CSRF_TOKEN, CsrfTokens.ensure(session));
             if (session != null) {
                 Object success = session.getAttribute("eitms.workflowSuccess");
                 if (success instanceof String message) {
@@ -67,6 +70,11 @@ public final class ApprovalQueueServlet extends HttpServlet {
                 if (error instanceof String message) {
                     request.setAttribute("workflowError", message);
                     session.removeAttribute("eitms.workflowError");
+                }
+                Object bulkResult = session.getAttribute("eitms.bulkApprovalResult");
+                if (bulkResult instanceof ApprovalBulkResult result) {
+                    request.setAttribute("bulkResult", result);
+                    session.removeAttribute("eitms.bulkApprovalResult");
                 }
             }
             request.getRequestDispatcher("/WEB-INF/views/approvals.jsp").forward(request, response);

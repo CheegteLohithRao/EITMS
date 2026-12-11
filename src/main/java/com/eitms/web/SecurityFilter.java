@@ -98,6 +98,7 @@ public final class SecurityFilter implements Filter {
             httpRequest.setAttribute(WebAttributes.CURRENT_USER, activeUser.get());
             httpRequest.setAttribute(WebAttributes.ACCESS_CONTEXT, access);
             httpRequest.setAttribute("isHod", !access.departmentsForRole("HOD").isEmpty());
+            httpRequest.setAttribute("isTechnician", !access.departmentsForRole("TECHNICIAN").isEmpty());
             chain.doFilter(request, response);
         } catch (SQLException exception) {
             LOGGER.log(Level.SEVERE, "Unable to refresh authenticated user authorization.", exception);

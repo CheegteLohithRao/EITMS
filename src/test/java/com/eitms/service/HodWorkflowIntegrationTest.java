@@ -10,6 +10,7 @@ import com.eitms.model.EligibleAssignee;
 import com.eitms.model.HodDashboardStats;
 import com.eitms.model.TicketPage;
 import com.eitms.security.AccessContext;
+import com.eitms.security.SessionUser;
 import com.eitms.security.TicketVisibility;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -26,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HodWorkflowIntegrationTest {
@@ -52,56 +54,123 @@ class HodWorkflowIntegrationTest {
         assertTrue(admin.departmentsForRole("HOD").isEmpty(), "Admin must not hold department HOD role automatically.");
 
         HodDashboardStats stats = hodDao.hodDashboardStats(opsHod.departmentsForRole("HOD"));
-        assertTrue(stats.getPendingApprovals() >= 1);
 
         TicketPage<ApprovalQueueItem> queue = hodDao.findApprovalQueue(
                 opsHod.departmentsForRole("HOD"),
                 ApprovalQueueFilter.from("", "", "", "", "", ""),
                 1);
-        assertFalse(queue.getItems().isEmpty());
+        assertEquals(stats.getPendingApprovals(), queue.getTotalRecords());
 
         assertNull(ticketDao.findVisibleTicket(2004L, TicketVisibility.from(201L, finHod)));
         assertNotNull(ticketDao.findVisibleTicket(2004L, TicketVisibility.from(101L, opsHod)));
     }
 
     @Test
-    void approvalDecisionPersistsAuditAndNotificationAndBlocksDuplicatesAndStaleCycles() throws Exception {
+    void bulkBatchItemUsesTheIndividualDecisionTransactionForApprovalAndRejection() throws Exception {
+        PendingApprovalFixture fixture = findPendingApprovalFixture();
+        Assumptions.assumeTrue(fixture != null,
+                "No pending approval stage is available in the shared validation database.");
+        SessionUser actor = accountDao.findActiveUser(fixture.hodUserId()).orElseThrow();
+        AccessContext access = accountDao.loadAccessContext(fixture.hodUserId());
+        HodApprovalService approvalService = new HodApprovalService(provider, hodDao);
+        exerciseBatchDecision(approvalService, fixture, actor, access, "APPROVED", "Approved in test");
+        exerciseBatchDecision(approvalService, fixture, actor, access, "REJECTED", "Rejected in test");
+    }
+
+    @Test
+    void decisionServiceRejectsStaleCyclesAndCrossDepartmentHods() throws Exception {
+        PendingApprovalFixture fixture = findPendingApprovalFixture();
+        Assumptions.assumeTrue(fixture != null,
+                "No pending approval stage is available in the shared validation database.");
+        HodApprovalService approvalService = new HodApprovalService(provider, hodDao);
+        SessionUser actor = accountDao.findActiveUser(fixture.hodUserId()).orElseThrow();
+        AccessContext access = accountDao.loadAccessContext(fixture.hodUserId());
+        try (Connection connection = provider.getConnection()) {
+            connection.setAutoCommit(false);
+            HodWorkflowDao.BatchItemSnapshot snapshot =
+                    hodDao.findBatchItemSnapshot(fixture.ticketId(), fixture.stageId());
+            assertThrows(WorkflowActionException.class, () -> approvalService.decideInTransaction(
+                    connection, actor, access, fixture.ticketId(), fixture.stageId(),
+                    snapshot.cycleNumber() + 1, "APPROVED", ""));
+            connection.rollback();
+        }
+
+        Long otherHodId = findOtherDepartmentHod(fixture.departmentId());
+        Assumptions.assumeTrue(otherHodId != null,
+                "No other department HoD account is available for scope testing.");
+        SessionUser otherHod = accountDao.findActiveUser(otherHodId).orElseThrow();
+        AccessContext otherAccess = accountDao.loadAccessContext(otherHodId);
+        try (Connection connection = provider.getConnection()) {
+            connection.setAutoCommit(false);
+            assertThrows(SecurityException.class, () -> approvalService.decideInTransaction(
+                    connection, otherHod, otherAccess, fixture.ticketId(), fixture.stageId(),
+                    1, "APPROVED", ""));
+            connection.rollback();
+        }
+    }
+
+    private Long findOtherDepartmentHod(long departmentId) throws Exception {
+        String sql = """
+                SELECT ura.user_id
+                FROM user_role_assignments ura
+                JOIN users u ON u.user_id = ura.user_id
+                WHERE ura.role_code = 'HOD'
+                  AND ura.scope_type = 'DEPARTMENT'
+                  AND ura.department_id <> ?
+                  AND ura.revoked_at IS NULL
+                  AND ura.assigned_at <= UTC_TIMESTAMP(6)
+                  AND (ura.valid_until IS NULL OR ura.valid_until > UTC_TIMESTAMP(6))
+                  AND u.account_status = 'ACTIVE'
+                ORDER BY ura.department_id, ura.user_id
+                LIMIT 1
+                """;
+        try (Connection connection = provider.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, departmentId);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? result.getLong("user_id") : null;
+            }
+        }
+    }
+
+    private void exerciseBatchDecision(HodApprovalService approvalService, PendingApprovalFixture fixture,
+                                       SessionUser actor, AccessContext access,
+                                       String decision, String remarks) throws Exception {
         try (Connection conn = provider.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                // Ticket 2004 has cycle 1 (REJECTED, stage 6) and cycle 2 (OPEN, stage 7 PENDING)
-                HodWorkflowDao.LockedStage staleStage = hodDao.lockApprovalStage(conn, 2004L, 6L);
-                assertNotNull(staleStage);
-                assertEquals("REJECTED", staleStage.cycleStatus());
-                assertEquals("REJECTED", staleStage.stageStatus());
-
-                // Ticket 2008 has stage 11 already APPROVED
-                HodWorkflowDao.LockedStage alreadyApproved = hodDao.lockApprovalStage(conn, 2008L, 11L);
-                assertNotNull(alreadyApproved);
-                assertNotEquals("PENDING", alreadyApproved.stageStatus());
-
-                // Approve ticket 2004 cycle 2 stage 7 in rolled-back transaction
-                HodWorkflowDao.LockedTicket ticket = hodDao.lockTicket(conn, 2004L);
-                HodWorkflowDao.LockedStage activeStage = hodDao.lockApprovalStage(conn, 2004L, 7L);
+                HodWorkflowDao.LockedTicket ticket = hodDao.lockTicket(conn, fixture.ticketId());
+                HodWorkflowDao.BatchItemSnapshot snapshot =
+                        hodDao.findBatchItemSnapshot(fixture.ticketId(), fixture.stageId());
+                assertNotNull(snapshot);
                 assertEquals("PENDING_HOD_APPROVAL", ticket.currentStatus());
-                assertEquals("OPEN", activeStage.cycleStatus());
-                assertEquals("PENDING", activeStage.stageStatus());
+                int auditBefore = countWhere(conn, "system_audit_events",
+                        "entity_id = " + fixture.ticketId() + " AND event_code = 'TICKET_APPROVAL_"
+                                + decision + "'");
+                int notificationBefore = countWhere(conn, "notifications",
+                        "ticket_id = " + fixture.ticketId());
+                Instant selectedAt = Instant.now();
+                long batchId = hodDao.createApprovalBatch(
+                        conn, actor.getUserId(), fixture.departmentId(), remarks, selectedAt);
+                long batchItemId = hodDao.insertApprovalBatchItem(
+                        conn, batchId, snapshot, "ELIGIBLE", null, "PENDING", selectedAt, null);
 
-                Long hodRoleId = hodDao.findActiveDepartmentRoleAssignmentId(conn, 101L, 10L, "HOD");
-                assertNotNull(hodRoleId);
+                var outcome = approvalService.decideInTransaction(conn, actor, access,
+                        fixture.ticketId(), fixture.stageId(), snapshot.cycleNumber(), decision, remarks);
+                hodDao.completeApprovalBatchItem(conn, batchItemId, outcome.decisionId(), Instant.now());
+                hodDao.finishApprovalBatch(conn, batchId, "COMPLETED", Instant.now());
 
-                Instant now = Instant.now();
-                hodDao.insertApprovalDecision(conn, 7L, 2004L, 101L, hodRoleId, "APPROVED", "Approved in test", now);
-                hodDao.updateStageStatus(conn, 7L, "APPROVED");
-                assertEquals(0, hodDao.countPendingStages(conn, activeStage.approvalCycleId()));
-                hodDao.closeApprovalCycle(conn, activeStage.approvalCycleId(), "APPROVED", now);
-                hodDao.updateTicketStatus(conn, 2004L, "APPROVED", now);
-                hodDao.insertStatusHistory(conn, 2004L, 101L, "HOD_APPROVED", "PENDING_HOD_APPROVAL", "APPROVED", "Approved in test", now);
-                hodDao.insertAuditEvent(conn, 101L, "TICKET_APPROVAL_APPROVED", "TICKET", 2004L, "PENDING_HOD_APPROVAL", "APPROVED", "Approved in test", now);
-                hodDao.insertNotification(conn, ticket.requesterUserId(), 2004L, "TICKET_APPROVED", "Ticket approved", "Approved", now);
-
-                assertEquals(1, countWhere(conn, "system_audit_events", "entity_id = 2004 AND event_code = 'TICKET_APPROVAL_APPROVED'"));
-                assertEquals(1, countWhere(conn, "notifications", "ticket_id = 2004 AND notification_type = 'TICKET_APPROVED'"));
+                assertEquals(auditBefore + 1, countWhere(conn, "system_audit_events",
+                        "entity_id = " + fixture.ticketId() + " AND event_code = 'TICKET_APPROVAL_"
+                                + decision + "'"));
+                assertEquals(notificationBefore + 1, countWhere(conn, "notifications",
+                        "ticket_id = " + fixture.ticketId()));
+                assertEquals(1, countWhere(conn, "approval_batch_items",
+                        "approval_batch_item_id = " + batchItemId
+                                + " AND outcome = 'SUCCESS' AND approval_decision_id = " + outcome.decisionId()));
+                assertThrows(WorkflowActionException.class, () -> approvalService.decideInTransaction(
+                        conn, actor, access, fixture.ticketId(), fixture.stageId(),
+                        snapshot.cycleNumber(), decision, remarks));
             } finally {
                 conn.rollback();
             }
@@ -159,5 +228,43 @@ class HodWorkflowIntegrationTest {
             rs.next();
             return rs.getInt(1);
         }
+    }
+
+    private PendingApprovalFixture findPendingApprovalFixture() throws Exception {
+        String sql = """
+                SELECT t.ticket_id, stage.ticket_approval_stage_id, stage.department_id,
+                       ura.user_id AS hod_user_id
+                FROM ticket_approval_stages stage
+                JOIN approval_cycles cycle ON cycle.approval_cycle_id = stage.approval_cycle_id
+                JOIN tickets t ON t.ticket_id = stage.ticket_id
+                JOIN user_role_assignments ura
+                  ON ura.department_id = stage.department_id
+                 AND ura.role_code = 'HOD'
+                 AND ura.scope_type = 'DEPARTMENT'
+                 AND ura.revoked_at IS NULL
+                 AND ura.assigned_at <= UTC_TIMESTAMP(6)
+                 AND (ura.valid_until IS NULL OR ura.valid_until > UTC_TIMESTAMP(6))
+                JOIN users u ON u.user_id = ura.user_id AND u.account_status = 'ACTIVE'
+                WHERE stage.stage_status = 'PENDING'
+                  AND cycle.cycle_status = 'OPEN'
+                  AND t.current_status = 'PENDING_HOD_APPROVAL'
+                ORDER BY stage.created_at, stage.ticket_approval_stage_id
+                LIMIT 1
+                """;
+        try (Connection connection = provider.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet result = statement.executeQuery()) {
+            if (!result.next()) {
+                return null;
+            }
+            return new PendingApprovalFixture(
+                    result.getLong("ticket_id"),
+                    result.getLong("ticket_approval_stage_id"),
+                    result.getLong("department_id"),
+                    result.getLong("hod_user_id"));
+        }
+    }
+
+    private record PendingApprovalFixture(long ticketId, long stageId, long departmentId, long hodUserId) {
     }
 }

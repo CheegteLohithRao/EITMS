@@ -224,7 +224,7 @@ public final class HodWorkflowDao {
                        COALESCE(doc.physical_document_required, FALSE) AS physical_document_required,
                        COALESCE(doc.gate_status, 'NOT_REQUIRED') AS physical_gate_status,
                        stage.ticket_approval_stage_id, stage.stage_code, stage.stage_status,
-                       cycle.cycle_number
+                       cycle.cycle_number, stage.department_id, cycle.cycle_status
                 """ + fromClause + """
                 ORDER BY t.priority_code, submitted_at ASC, t.ticket_id DESC
                 LIMIT ? OFFSET ?
@@ -253,11 +253,210 @@ public final class HodWorkflowDao {
                             rs.getLong("ticket_approval_stage_id"),
                             rs.getString("stage_code"),
                             rs.getString("stage_status"),
-                            rs.getInt("cycle_number")));
+                            rs.getInt("cycle_number"),
+                            rs.getLong("department_id"),
+                            rs.getString("cycle_status")));
                 }
             }
         }
         return new TicketPage<>(items, currentPage, totalPages, total);
+    }
+
+    public BatchItemSnapshot findBatchItemSnapshot(long ticketId, long stageId) throws SQLException {
+        String sql = """
+                SELECT t.ticket_id, t.ticket_number, t.current_status, t.updated_at, t.priority_code,
+                       c.ticket_revision_id, c.cycle_number, c.cycle_status,
+                       stage.ticket_approval_stage_id, stage.department_id, stage.stage_status
+                FROM tickets t
+                JOIN ticket_approval_stages stage
+                  ON stage.ticket_id = t.ticket_id
+                JOIN approval_cycles c
+                  ON c.approval_cycle_id = stage.approval_cycle_id
+                 AND c.ticket_id = stage.ticket_id
+                WHERE t.ticket_id = ? AND stage.ticket_approval_stage_id = ?
+                """;
+        try (Connection connection = connections.getConnection();
+             PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, ticketId);
+            ps.setLong(2, stageId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new BatchItemSnapshot(
+                        rs.getLong("ticket_id"),
+                        rs.getString("ticket_number"),
+                        rs.getString("current_status"),
+                        rs.getTimestamp("updated_at"),
+                        rs.getString("priority_code"),
+                        rs.getLong("ticket_revision_id"),
+                        rs.getLong("ticket_approval_stage_id"),
+                        rs.getLong("department_id"),
+                        rs.getString("stage_status"),
+                        rs.getInt("cycle_number"),
+                        rs.getString("cycle_status"));
+            }
+        }
+    }
+
+    public long createApprovalBatch(Connection connection, long actorUserId, long departmentId,
+                                    String commonRemark, Instant confirmedAt) throws SQLException {
+        String sql = """
+                INSERT INTO approval_batches
+                    (created_by_user_id, department_id, batch_status, created_at,
+                     confirmed_by_user_id, confirmed_at, common_remark)
+                VALUES (?, ?, 'PROCESSING', ?, ?, ?, ?)
+                """;
+        try (PreparedStatement ps = connection.prepareStatement(sql, PreparedStatement.RETURN_GENERATED_KEYS)) {
+            ps.setLong(1, actorUserId);
+            ps.setLong(2, departmentId);
+            ps.setTimestamp(3, Timestamp.from(confirmedAt));
+            ps.setLong(4, actorUserId);
+            ps.setTimestamp(5, Timestamp.from(confirmedAt));
+            if (commonRemark == null || commonRemark.isBlank()) {
+                ps.setNull(6, Types.VARCHAR);
+            } else {
+                ps.setString(6, commonRemark.trim());
+            }
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new SQLException("The approval batch ID was not returned.");
+                }
+                return keys.getLong(1);
+            }
+        }
+    }
+
+    public long insertApprovalBatchItem(Connection connection, long batchId, BatchItemSnapshot snapshot,
+                                        String previewResult, String previewReason, String outcome,
+                                        Instant selectedAt, Instant processedAt) throws SQLException {
+        String sql = """
+                INSERT INTO approval_batch_items
+                    (approval_batch_id, ticket_id, ticket_approval_stage_id,
+                     selected_ticket_revision_id, selected_ticket_status, selected_ticket_updated_at,
+                     selected_priority_code, selected_stage_status, selected_at, preview_result,
+                     preview_reason, previewed_at, outcome, reason, processed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        try (PreparedStatement ps = connection.prepareStatement(sql, PreparedStatement.RETURN_GENERATED_KEYS)) {
+            ps.setLong(1, batchId);
+            ps.setLong(2, snapshot.ticketId());
+            ps.setLong(3, snapshot.stageId());
+            ps.setLong(4, snapshot.ticketRevisionId());
+            ps.setString(5, snapshot.ticketStatus());
+            ps.setTimestamp(6, snapshot.ticketUpdatedAt());
+            ps.setString(7, snapshot.priorityCode());
+            ps.setString(8, snapshot.stageStatus());
+            ps.setTimestamp(9, Timestamp.from(selectedAt));
+            ps.setString(10, previewResult);
+            if (previewReason == null || previewReason.isBlank()) {
+                ps.setNull(11, Types.VARCHAR);
+            } else {
+                ps.setString(11, previewReason);
+            }
+            ps.setTimestamp(12, Timestamp.from(selectedAt));
+            ps.setString(13, outcome);
+            if (previewReason == null || previewReason.isBlank()) {
+                ps.setNull(14, Types.VARCHAR);
+            } else {
+                ps.setString(14, previewReason);
+            }
+            if (processedAt == null) {
+                ps.setNull(15, Types.TIMESTAMP);
+            } else {
+                ps.setTimestamp(15, Timestamp.from(processedAt));
+            }
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new SQLException("The approval batch item ID was not returned.");
+                }
+                return keys.getLong(1);
+            }
+        }
+    }
+
+    public void completeApprovalBatchItem(Connection connection, long batchItemId,
+                                          long decisionId, Instant processedAt) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("""
+                UPDATE approval_batch_items
+                SET outcome = 'SUCCESS', approval_decision_id = ?, processed_at = ?
+                WHERE approval_batch_item_id = ? AND outcome = 'PENDING'
+                """)) {
+            ps.setLong(1, decisionId);
+            ps.setTimestamp(2, Timestamp.from(processedAt));
+            ps.setLong(3, batchItemId);
+            if (ps.executeUpdate() != 1) {
+                throw new SQLException("The pending approval batch item could not be completed.");
+            }
+        }
+    }
+
+    public void failApprovalBatchItem(Connection connection, long batchItemId, String outcome,
+                                      String reason, Instant processedAt) throws SQLException {
+        if (!"SKIPPED".equals(outcome) && !"FAILED".equals(outcome)) {
+            throw new IllegalArgumentException("Unsupported batch item outcome.");
+        }
+        try (PreparedStatement ps = connection.prepareStatement("""
+                UPDATE approval_batch_items
+                SET outcome = ?, reason = ?, processed_at = ?
+                WHERE approval_batch_item_id = ? AND outcome = 'PENDING'
+                """)) {
+            ps.setString(1, outcome);
+            ps.setString(2, reason);
+            ps.setTimestamp(3, Timestamp.from(processedAt));
+            ps.setLong(4, batchItemId);
+            if (ps.executeUpdate() != 1) {
+                throw new SQLException("The pending approval batch item could not be marked as failed.");
+            }
+        }
+    }
+
+    public void finishApprovalBatch(Connection connection, long batchId, String status,
+                                    Instant completedAt) throws SQLException {
+        if (!Set.of("COMPLETED", "PARTIAL", "FAILED").contains(status)) {
+            throw new IllegalArgumentException("Unsupported approval batch status.");
+        }
+        try (PreparedStatement ps = connection.prepareStatement("""
+                UPDATE approval_batches
+                SET batch_status = ?, completed_at = ?
+                WHERE approval_batch_id = ? AND batch_status = 'PROCESSING'
+                """)) {
+            ps.setString(1, status);
+            ps.setTimestamp(2, Timestamp.from(completedAt));
+            ps.setLong(3, batchId);
+            if (ps.executeUpdate() != 1) {
+                throw new SQLException("The approval batch could not be finalized.");
+            }
+        }
+    }
+
+    public void insertBulkAuditEvent(Connection connection, long actorUserId, String decision,
+                                     int selected, int succeeded, int failed, String batchIds,
+                                     String remarks, Instant happenedAt) throws SQLException {
+        String eventCode = "REJECTED".equals(decision)
+                ? "BULK_TICKET_APPROVAL_REJECTED" : "BULK_TICKET_APPROVAL_APPROVED";
+        String sql = """
+                INSERT INTO system_audit_events
+                    (actor_user_id, event_code, entity_type, entity_id, previous_value,
+                     new_value, remarks, happened_at)
+                VALUES (?, ?, 'APPROVAL_BATCH', NULL,
+                        JSON_OBJECT('action', ?, 'selected', ?),
+                        JSON_OBJECT('succeeded', ?, 'failed', ?, 'batchIds', ?), ?, ?)
+                """;
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, actorUserId);
+            ps.setString(2, eventCode);
+            ps.setString(3, decision);
+            ps.setInt(4, selected);
+            ps.setInt(5, succeeded);
+            ps.setInt(6, failed);
+            ps.setString(7, batchIds);
+            ps.setString(8, remarks);
+            ps.setTimestamp(9, Timestamp.from(happenedAt));
+            ps.executeUpdate();
+        }
     }
 
     public TicketWorkflowContext findWorkflowContext(long ticketId, Set<Long> hodDepartments) throws SQLException {
@@ -568,7 +767,7 @@ public final class HodWorkflowDao {
         }
     }
 
-    public void insertApprovalDecision(Connection connection, long stageId, long ticketId,
+    public long insertApprovalDecision(Connection connection, long stageId, long ticketId,
                                        long approverUserId, long roleAssignmentId,
                                        String decision, String remarks, Instant decidedAt)
             throws SQLException {
@@ -578,7 +777,8 @@ public final class HodWorkflowDao {
                      decision, decision_remark, decided_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """;
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+        try (PreparedStatement ps = connection.prepareStatement(
+                sql, PreparedStatement.RETURN_GENERATED_KEYS)) {
             ps.setLong(1, stageId);
             ps.setLong(2, ticketId);
             ps.setLong(3, approverUserId);
@@ -591,6 +791,12 @@ public final class HodWorkflowDao {
             }
             ps.setTimestamp(7, Timestamp.from(decidedAt));
             ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new SQLException("The approval decision ID was not returned.");
+                }
+                return keys.getLong(1);
+            }
         }
     }
 
@@ -794,5 +1000,11 @@ public final class HodWorkflowDao {
 
     public record LockedStage(long stageId, long approvalCycleId, long departmentId, String stageCode,
                               String stageStatus, int cycleNumber, String cycleStatus) {
+    }
+
+    public record BatchItemSnapshot(long ticketId, String ticketNumber, String ticketStatus,
+                                    Timestamp ticketUpdatedAt, String priorityCode, long ticketRevisionId,
+                                    long stageId, long departmentId, String stageStatus,
+                                    int cycleNumber, String cycleStatus) {
     }
 }

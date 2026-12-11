@@ -19,12 +19,14 @@ public final class ApprovalQueueItem {
     private final String stageCode;
     private final String stageStatus;
     private final int cycleNumber;
+    private final long departmentId;
+    private final String cycleStatus;
 
     public ApprovalQueueItem(long ticketId, String ticketNumber, String subject, String requesterName,
                              String requestType, String categoryName, String classification, String priority,
                              Timestamp submittedAt, String currentStatus, boolean physicalDocumentRequired,
                              String physicalGateStatus, long stageId, String stageCode, String stageStatus,
-                             int cycleNumber) {
+                             int cycleNumber, long departmentId, String cycleStatus) {
         this.ticketId = ticketId;
         this.ticketNumber = ticketNumber;
         this.subject = subject;
@@ -41,6 +43,8 @@ public final class ApprovalQueueItem {
         this.stageCode = stageCode;
         this.stageStatus = stageStatus;
         this.cycleNumber = cycleNumber;
+        this.departmentId = departmentId;
+        this.cycleStatus = cycleStatus;
     }
 
     public long getTicketId() {
@@ -105,5 +109,13 @@ public final class ApprovalQueueItem {
 
     public int getCycleNumber() {
         return cycleNumber;
+    }
+
+    public long getDepartmentId() {
+        return departmentId;
+    }
+
+    public String getCycleStatus() {
+        return cycleStatus;
     }
 }

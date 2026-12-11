@@ -253,7 +253,8 @@ public final class TicketDao {
     public List<TicketHistoryEntry> history(long ticketId) throws SQLException {
         String sql = """
                 SELECT history.event_code, history.previous_status, history.new_status,
-                       COALESCE(actor.full_name, 'System') AS actor_name, history.happened_at
+                       COALESCE(actor.full_name, 'System') AS actor_name,
+                       history.reason, history.happened_at
                 FROM ticket_status_history history
                 LEFT JOIN users actor ON actor.user_id = history.actor_user_id
                 WHERE history.ticket_id = ?
@@ -270,6 +271,7 @@ public final class TicketDao {
                             result.getString("previous_status"),
                             result.getString("new_status"),
                             result.getString("actor_name"),
+                            result.getString("reason"),
                             result.getTimestamp("happened_at")));
                 }
             }

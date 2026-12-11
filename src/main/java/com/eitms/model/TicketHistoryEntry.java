@@ -7,14 +7,16 @@ public final class TicketHistoryEntry {
     private final String previousStatus;
     private final String newStatus;
     private final String actorName;
+    private final String reason;
     private final Timestamp happenedAt;
 
     public TicketHistoryEntry(String eventCode, String previousStatus, String newStatus,
-                              String actorName, Timestamp happenedAt) {
+                              String actorName, String reason, Timestamp happenedAt) {
         this.eventCode = eventCode;
         this.previousStatus = previousStatus;
         this.newStatus = newStatus;
         this.actorName = actorName;
+        this.reason = reason;
         this.happenedAt = happenedAt;
     }
 
@@ -32,6 +34,10 @@ public final class TicketHistoryEntry {
 
     public String getActorName() {
         return actorName;
+    }
+
+    public String getReason() {
+        return reason;
     }
 
     public Timestamp getHappenedAt() {

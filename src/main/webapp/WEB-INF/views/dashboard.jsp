@@ -28,6 +28,18 @@
     <div class="col-6 col-lg-3"><div class="stat-card"><div class="stat-label">Past effective SLA</div><div class="stat-value"><c:out value="${stats.overdue}"/></div></div></div>
 </section>
 
+<c:if test="${isTechnician}">
+    <section class="content-card mb-4">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div>
+                <h2 class="h5 mb-1">Technician workbench</h2>
+                <p class="text-secondary mb-0">Review assigned work, record progress and submit resolutions.</p>
+            </div>
+            <a class="btn btn-primary" href="${pageContext.request.contextPath}/technician">Open technician dashboard</a>
+        </div>
+    </section>
+</c:if>
+
 <section class="content-card mb-4">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
         <h2 class="h5 mb-0">Your active role assignments</h2>

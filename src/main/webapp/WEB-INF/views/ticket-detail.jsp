@@ -129,6 +129,9 @@
                                     <c:out value="${event.previousStatus}"/> &rarr; <c:out value="${event.newStatus}"/>
                                 </div>
                             </c:if>
+                            <c:if test="${not empty event.reason}">
+                                <div class="small text-break mt-1"><c:out value="${event.reason}"/></div>
+                            </c:if>
                         </div>
                     </c:forEach>
                 </c:otherwise>
@@ -137,6 +140,195 @@
     </div>
 
     <aside class="col-12 col-lg-4">
+        <c:if test="${not empty technicianDetails}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Assignment history</h2>
+                <c:forEach var="assignment" items="${technicianDetails.assignmentHistory}">
+                    <div class="history-item">
+                        <strong><c:out value="${assignment.assigneeName}"/></strong>
+                        <div class="history-meta">
+                            Assigned by <c:out value="${assignment.assignedByName}"/> &middot;
+                            <c:out value="${assignment.assignedAt}"/>
+                        </div>
+                        <c:if test="${not empty assignment.reason}">
+                            <div class="small mt-1"><c:out value="${assignment.reason}"/></div>
+                        </c:if>
+                        <c:if test="${not empty assignment.acceptedAt}">
+                            <div class="small mt-1">Accepted: <c:out value="${assignment.acceptedAt}"/></div>
+                        </c:if>
+                        <c:if test="${not empty assignment.workStartedAt}">
+                            <div class="small mt-1">Work started: <c:out value="${assignment.workStartedAt}"/></div>
+                        </c:if>
+                        <c:if test="${not empty assignment.endedAt}">
+                            <div class="small text-secondary mt-1">Assignment ended: <c:out value="${assignment.endedAt}"/></div>
+                        </c:if>
+                    </div>
+                </c:forEach>
+            </section>
+        </c:if>
+
+        <c:if test="${not empty technicianDetails and technicianDetails.currentAssignmentForUser and summary.status eq 'ASSIGNED' and not technicianDetails.accepted}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Accept assignment</h2>
+                <p class="small text-secondary">Accepting records your acknowledgement; it does not start the SLA clock or change the ticket's SLA deadline.</p>
+                <form method="post" action="${pageContext.request.contextPath}/technician/action" data-confirm="Accept this ticket assignment?">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="assignmentId" value="<c:out value='${technicianDetails.currentAssignmentId}'/>">
+                    <input type="hidden" name="action" value="ACCEPT">
+                    <button class="btn btn-primary w-100" type="submit">Accept assignment</button>
+                </form>
+            </section>
+        </c:if>
+
+        <c:if test="${not empty technicianDetails and technicianDetails.currentAssignmentForUser and summary.status eq 'ASSIGNED' and technicianDetails.accepted}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Start work</h2>
+                <p class="small text-secondary">Accepted at <c:out value="${technicianDetails.acceptedAt}"/>.</p>
+                <form method="post" action="${pageContext.request.contextPath}/technician/action" data-confirm="Start work on this assigned ticket?">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="assignmentId" value="<c:out value='${technicianDetails.currentAssignmentId}'/>">
+                    <input type="hidden" name="action" value="START">
+                    <button class="btn btn-success w-100" type="submit">Start work</button>
+                </form>
+            </section>
+        </c:if>
+
+        <c:if test="${not empty technicianDetails and technicianDetails.currentAssignmentForUser and summary.status eq 'IN_PROGRESS'}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Record work update</h2>
+                <form method="post" action="${pageContext.request.contextPath}/technician/action">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="assignmentId" value="<c:out value='${technicianDetails.currentAssignmentId}'/>">
+                    <input type="hidden" name="action" value="WORK_LOG">
+                    <div class="mb-2">
+                        <label class="form-label" for="workPerformed">Work performed</label>
+                        <textarea class="form-control" id="workPerformed" name="workPerformed" rows="2" maxlength="1000" required></textarea>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="findings">Investigation findings <span class="text-secondary fw-normal">(optional)</span></label>
+                        <textarea class="form-control" id="findings" name="findings" rows="2" maxlength="1000"></textarea>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="actionsTaken">Actions taken <span class="text-secondary fw-normal">(optional)</span></label>
+                        <textarea class="form-control" id="actionsTaken" name="actionsTaken" rows="2" maxlength="1000"></textarea>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label" for="progressUpdate">Progress update <span class="text-secondary fw-normal">(optional)</span></label>
+                        <textarea class="form-control" id="progressUpdate" name="progressUpdate" rows="2" maxlength="1000"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="durationMinutes">Time spent in minutes <span class="text-secondary fw-normal">(optional)</span></label>
+                        <input class="form-control" id="durationMinutes" name="durationMinutes" type="number" min="1" max="1440">
+                    </div>
+                    <button class="btn btn-primary w-100" type="submit">Save work update</button>
+                </form>
+            </section>
+
+            <section class="content-card mb-4">
+                <h2 class="h6">Place ticket on hold</h2>
+                <form method="post" action="${pageContext.request.contextPath}/technician/action" data-confirm="Place this ticket on hold? The requester and department HoD will be notified.">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="assignmentId" value="<c:out value='${technicianDetails.currentAssignmentId}'/>">
+                    <input type="hidden" name="action" value="HOLD">
+                    <label class="form-label" for="holdReason">Reason (required)</label>
+                    <textarea class="form-control mb-3" id="holdReason" name="reason" rows="3" maxlength="2000" required></textarea>
+                    <button class="btn btn-warning w-100" type="submit">Place on hold</button>
+                </form>
+            </section>
+
+            <section class="content-card mb-4">
+                <h2 class="h6">Submit resolution</h2>
+                <form method="post" action="${pageContext.request.contextPath}/technician/action" data-confirm="Submit this resolution for verification? You will not be able to close the ticket.">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="assignmentId" value="<c:out value='${technicianDetails.currentAssignmentId}'/>">
+                    <input type="hidden" name="action" value="RESOLVE">
+                    <label class="form-label" for="resolutionSummary">Resolution summary</label>
+                    <textarea class="form-control mb-3" id="resolutionSummary" name="resolutionSummary" rows="2" maxlength="2000" required></textarea>
+                    <label class="form-label" for="resolutionNotes">Detailed resolution notes</label>
+                    <textarea class="form-control mb-3" id="resolutionNotes" name="resolutionNotes" rows="4" required></textarea>
+                    <p class="small text-secondary">Resolution notes are retained with the ticket. File uploads are not currently available in this application.</p>
+                    <button class="btn btn-success w-100" type="submit">Submit resolution</button>
+                </form>
+            </section>
+        </c:if>
+
+        <c:if test="${not empty technicianDetails and technicianDetails.currentAssignmentForUser and summary.status eq 'ON_HOLD'}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Resume work</h2>
+                <form method="post" action="${pageContext.request.contextPath}/technician/action" data-confirm="Resume work on this ticket? The requester and department HoD will be notified.">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="assignmentId" value="<c:out value='${technicianDetails.currentAssignmentId}'/>">
+                    <input type="hidden" name="action" value="RESUME">
+                    <label class="form-label" for="resumeRemark">Resumption remark (required)</label>
+                    <textarea class="form-control mb-3" id="resumeRemark" name="remark" rows="3" maxlength="2000" required></textarea>
+                    <button class="btn btn-primary w-100" type="submit">Resume work</button>
+                </form>
+            </section>
+        </c:if>
+
+        <c:if test="${not empty technicianDetails}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Work logs</h2>
+                <c:choose>
+                    <c:when test="${empty technicianDetails.workLogs}">
+                        <p class="small text-secondary mb-0">No work updates have been recorded.</p>
+                    </c:when>
+                    <c:otherwise>
+                        <c:forEach var="log" items="${technicianDetails.workLogs}">
+                            <div class="history-item">
+                                <strong><c:out value="${log.contributorName}"/></strong>
+                                <div class="history-meta">Recorded <c:out value="${log.recordedAt}"/></div>
+                                <p class="small text-break mt-2 mb-0"><c:out value="${log.workSummary}"/></p>
+                                <c:if test="${not empty log.endedAt}">
+                                    <div class="small text-secondary mt-1">Work interval: <c:out value="${log.startedAt}"/> – <c:out value="${log.endedAt}"/></div>
+                                </c:if>
+                            </div>
+                        </c:forEach>
+                    </c:otherwise>
+                </c:choose>
+            </section>
+
+            <section class="content-card mb-4">
+                <h2 class="h6">Hold and resume history</h2>
+                <c:choose>
+                    <c:when test="${empty technicianDetails.holdIntervals}">
+                        <p class="small text-secondary mb-0">No hold intervals are recorded.</p>
+                    </c:when>
+                    <c:otherwise>
+                        <c:forEach var="hold" items="${technicianDetails.holdIntervals}">
+                            <div class="history-item">
+                                <strong>On hold</strong>
+                                <div class="history-meta">From <c:out value="${hold.startedAt}"/>
+                                    <c:if test="${not empty hold.endedAt}"> to <c:out value="${hold.endedAt}"/></c:if>
+                                </div>
+                                <p class="small text-break mt-1 mb-0"><c:out value="${hold.reason}"/></p>
+                            </div>
+                        </c:forEach>
+                    </c:otherwise>
+                </c:choose>
+                <p class="small text-secondary mt-2 mb-0">Resumption remarks are in the ticket status history.</p>
+            </section>
+        </c:if>
+
+        <c:if test="${not empty technicianDetails.resolutions}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Resolution history</h2>
+                <c:forEach var="resolution" items="${technicianDetails.resolutions}">
+                    <div class="history-item">
+                        <strong><c:out value="${resolution.verificationStatus}"/></strong>
+                        <div class="history-meta"><c:out value="${resolution.technicianName}"/> &middot; <c:out value="${resolution.resolvedAt}"/></div>
+                        <p class="small text-break mt-2 mb-0"><c:out value="${resolution.summary}"/></p>
+                    </div>
+                </c:forEach>
+            </section>
+        </c:if>
+
         <c:if test="${not empty workflow}">
             <section class="content-card mb-4">
                 <h2 class="h6">SLA target &amp; deadline</h2>

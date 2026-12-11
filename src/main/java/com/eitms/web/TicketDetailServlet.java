@@ -1,6 +1,7 @@
 package com.eitms.web;
 
 import com.eitms.dao.HodWorkflowDao;
+import com.eitms.dao.TechnicianWorkflowDao;
 import com.eitms.dao.TicketDao;
 import com.eitms.model.TicketDetail;
 import com.eitms.model.TicketWorkflowContext;
@@ -60,6 +61,8 @@ public final class TicketDetailServlet extends HttpServlet {
             Set<Long> hodDepartments = access.departmentsForRole("HOD");
             HodWorkflowDao hodDao = new HodWorkflowDao(connections);
             TicketWorkflowContext workflow = hodDao.findWorkflowContext(ticketId, hodDepartments);
+            TechnicianWorkflowDao technicianDao = new TechnicianWorkflowDao(connections);
+            var technicianDetails = technicianDao.findDetails(ticketId, user.getUserId(), access);
 
             boolean canApprovePendingStage = workflow != null && workflow.getPendingStageId() != null;
             boolean isReceivingHodForTicket = workflow != null
@@ -73,6 +76,7 @@ public final class TicketDetailServlet extends HttpServlet {
             request.setAttribute("ticket", detail);
             request.setAttribute("history", dao.history(ticketId));
             request.setAttribute("workflow", workflow);
+            request.setAttribute("technicianDetails", technicianDetails);
             request.setAttribute("attachments", hodDao.findAttachments(ticketId));
             request.setAttribute("approvalDecisions", hodDao.findApprovalDecisions(ticketId));
             request.setAttribute("canApprovePendingStage", canApprovePendingStage);

@@ -2,5 +2,6 @@
 <footer class="site-footer mt-4">
     <div class="container app-shell py-3">EITMS <span aria-hidden="true">&middot;</span> Development build</div>
 </footer>
+<script src="${pageContext.request.contextPath}/assets/app.js" defer></script>
 </body>
 </html>
