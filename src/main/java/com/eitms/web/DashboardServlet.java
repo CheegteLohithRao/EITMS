@@ -41,7 +41,6 @@ public final class DashboardServlet extends HttpServlet {
 
         try {
             TicketDao tickets = new TicketDao(WebSupport.database(getServletContext()));
-            new SlaManagementDao(WebSupport.database(getServletContext())).evaluateNotifications();
             TicketVisibility visibility = TicketVisibility.from(user.getUserId(), access);
             DashboardStats stats = tickets.dashboardStats(visibility);
             TicketPage<TicketSummary> recent = tickets.findPage(

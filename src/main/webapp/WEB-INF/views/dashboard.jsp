@@ -20,7 +20,12 @@
         <a class="btn btn-primary" href="${pageContext.request.contextPath}/tickets/new">Submit a ticket</a>
     </c:if>
     <c:if test="${isOrganizationAdmin}">
-        <a class="btn btn-outline-primary" href="${pageContext.request.contextPath}/admin/sla">Manage SLA policies</a>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary" href="${pageContext.request.contextPath}/admin/users">Manage users</a>
+            <a class="btn btn-outline-primary" href="${pageContext.request.contextPath}/admin/departments">Manage departments</a>
+            <a class="btn btn-outline-primary" href="${pageContext.request.contextPath}/reports">Reports &amp; exports</a>
+            <a class="btn btn-outline-secondary" href="${pageContext.request.contextPath}/admin/sla">Manage SLA policies</a>
+        </div>
     </c:if>
 </section>
 

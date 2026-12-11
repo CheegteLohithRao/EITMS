@@ -8,6 +8,7 @@ import com.eitms.model.SlaMonthlyTrend;
 import com.eitms.model.SlaPriorityPerformance;
 import com.eitms.model.SlaPolicyTarget;
 import com.eitms.model.SlaStatus;
+import com.eitms.model.SlaEscalationPolicy;
 import com.eitms.security.AccessContext;
 import com.eitms.security.SessionUser;
 
@@ -143,6 +144,14 @@ public final class SlaManagementService {
 
     public void evaluateNotifications() throws SQLException {
         slaDao.evaluateNotifications();
+    }
+
+    public SlaEscalationPolicy escalationPolicy(SessionUser actor,AccessContext access)throws SQLException{
+        requireAdmin(actor,access);return slaDao.escalationPolicy();
+    }
+    public void updateEscalationPolicy(SessionUser actor,AccessContext access,int warning,int critical,
+                                       boolean notifyAdmins)throws SQLException{
+        requireAdmin(actor,access);slaDao.saveEscalationPolicy(actor.getUserId(),warning,critical,notifyAdmins);
     }
 
     private static void requireAdmin(SessionUser actor, AccessContext access) {

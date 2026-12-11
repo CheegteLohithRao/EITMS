@@ -3,6 +3,7 @@ package com.eitms.web;
 import com.eitms.config.ApplicationContextListener;
 import com.eitms.config.DatabaseConnectionProvider;
 import com.eitms.dao.AccountDao;
+import com.eitms.dao.NotificationDao;
 import com.eitms.security.AccessContext;
 import com.eitms.security.CsrfTokens;
 import com.eitms.security.SessionUser;
@@ -99,6 +100,9 @@ public final class SecurityFilter implements Filter {
             httpRequest.setAttribute(WebAttributes.ACCESS_CONTEXT, access);
             httpRequest.setAttribute("isHod", !access.departmentsForRole("HOD").isEmpty());
             httpRequest.setAttribute("isTechnician", !access.departmentsForRole("TECHNICIAN").isEmpty());
+            httpRequest.setAttribute("isOrganizationAdmin", access.hasOrganizationRole("ADMIN"));
+            httpRequest.setAttribute("unreadNotificationCount",
+                    new NotificationDao(connections).unreadCount(sessionUser.getUserId()));
             chain.doFilter(request, response);
         } catch (SQLException exception) {
             LOGGER.log(Level.SEVERE, "Unable to refresh authenticated user authorization.", exception);

@@ -15,6 +15,16 @@
         <div class="col-12"><button class="btn btn-outline-primary" type="submit">Save interruption policy</button></div>
     </form>
 </section>
+<section class="content-card mb-4"><h2 class="h5">SLA notification and escalation policy</h2>
+    <p class="form-hint">Thresholds use the current effective deadline. A breach sends escalation to the ticket HoD; P1 breaches can also notify active organization administrators. SLA snapshots and deadlines are unchanged.</p>
+    <form method="post" action="${pageContext.request.contextPath}/admin/sla" class="row g-3 align-items-end">
+        <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>"/><input type="hidden" name="action" value="UPDATE_ESCALATION_POLICY"/>
+        <div class="col-md-3"><label class="form-label">Warning threshold (%)<input class="form-control" type="number" min="1" max="98" name="warningPercent" value="${slaEscalationPolicy.warningPercent}" required/></label></div>
+        <div class="col-md-3"><label class="form-label">Critical threshold (%)<input class="form-control" type="number" min="2" max="99" name="criticalPercent" value="${slaEscalationPolicy.criticalPercent}" required/></label></div>
+        <div class="col-md-4 form-check"><input class="form-check-input" type="checkbox" id="notifyAdmins" name="notifyAdmins" value="true" ${slaEscalationPolicy.notifyAdminsForCritical?'checked':''}/><label class="form-check-label" for="notifyAdmins">Notify admins on overdue P1 tickets</label></div>
+        <div class="col-12"><button class="btn btn-outline-primary">Save escalation policy</button></div>
+    </form>
+</section>
 <section class="content-card mb-4">
     <h2 class="h5">Priority performance</h2>
     <div class="table-responsive">

@@ -18,12 +18,17 @@
             <c:if test="${not empty requestScope['eitms.currentUser']}">
                 <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/dashboard">Dashboard</a>
                 <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/tickets">Tickets</a>
+                <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/notifications">Notifications <c:if test="${unreadNotificationCount gt 0}"><span class="badge text-bg-danger"><c:out value="${unreadNotificationCount}"/></span></c:if></a>
+                <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/reports">Reports</a>
                 <c:if test="${isHod}">
                     <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/approvals">Approvals</a>
                     <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/hod/interruption">Workload</a>
                 </c:if>
                 <c:if test="${isTechnician}">
                     <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/technician">Technician</a>
+                </c:if>
+                <c:if test="${isOrganizationAdmin}">
+                    <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/admin/users">Admin</a>
                 </c:if>
                 <c:if test="${canSubmit}">
                     <a class="btn btn-light btn-sm fw-semibold" href="${pageContext.request.contextPath}/tickets/new">New ticket</a>

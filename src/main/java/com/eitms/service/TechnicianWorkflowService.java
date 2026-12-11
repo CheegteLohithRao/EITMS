@@ -96,6 +96,9 @@ public final class TechnicianWorkflowService {
             writeEvent(connection, actor, ticketId, assignmentId, "TECHNICIAN_WORK_LOGGED",
                     "IN_PROGRESS", "IN_PROGRESS", "Technician recorded a work update.",
                     workLogId, now);
+            notifyRequesterAndHod(connection, actor.getUserId(), ticket, assignment,
+                    "TICKET_PROGRESS_UPDATE", "Technician progress update",
+                    "New progress was recorded for ticket " + ticket.ticketNumber() + ".", now);
             return null;
         });
     }

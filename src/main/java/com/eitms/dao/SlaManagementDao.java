@@ -6,6 +6,7 @@ import com.eitms.model.SlaPolicyTarget;
 import com.eitms.model.SlaPriorityPerformance;
 import com.eitms.model.SlaMonthlyTrend;
 import com.eitms.model.SlaStatus;
+import com.eitms.model.SlaEscalationPolicy;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -337,40 +338,63 @@ public final class SlaManagementDao {
     }
 
     public void evaluateNotifications() throws SQLException {
-        String sql = """
-                SELECT t.ticket_id, t.ticket_number, t.requester_user_id,
-                       t.receiving_department_id, snap.target_seconds,
-                       snap.captured_at, dl.original_base_deadline_at,
-                       dl.effective_deadline_at,
-                       ta.assignee_user_id
-                FROM tickets t
-                JOIN ticket_sla_snapshots snap ON snap.ticket_id = t.ticket_id
-                JOIN ticket_sla_deadlines dl ON dl.ticket_id = t.ticket_id
-                LEFT JOIN ticket_assignments ta
-                  ON ta.ticket_id = t.ticket_id AND ta.ended_at IS NULL
-                WHERE t.current_status NOT IN ('CLOSED','REJECTED')
-                """;
-        try (Connection connection = connections.getConnection();
-             PreparedStatement ps = connection.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                long ticketId = rs.getLong("ticket_id");
-                Timestamp start = rs.getTimestamp("captured_at");
-                int target = rs.getInt("target_seconds");
-                Timestamp effective = rs.getTimestamp("effective_deadline_at");
-                SlaStatus status = SlaStatus.calculate(
-                        ticketId, start, target, effective, Instant.now());
-                if (status.consumedPercent() >= 75) {
-                    String threshold = status.breached() ? "SLA_BREACH"
-                            : status.consumedPercent() >= 90 ? "SLA_90_PERCENT" : "SLA_75_PERCENT";
-                    notifyOnce(connection, ticketId, threshold, status,
-                            rs.getLong("requester_user_id"),
-                            rs.getLong("assignee_user_id"),
-                            rs.getLong("receiving_department_id"),
-                            rs.getString("ticket_number"));
-                }
-            }
+        SlaEscalationPolicy policy=escalationPolicy();
+        List<Long> ids=new ArrayList<>();
+        try(Connection c=connections.getConnection();PreparedStatement p=c.prepareStatement(
+                "SELECT ticket_id FROM ticket_sla_deadlines ORDER BY ticket_id");ResultSet r=p.executeQuery()){
+            while(r.next())ids.add(r.getLong(1));
         }
+        for(long id:ids) evaluateTicketNotifications(id,policy);
+    }
+
+    /** A MySQL advisory lock prevents overlapping workers across JVMs and survives retries safely. */
+    public void processScheduledNotifications()throws SQLException{
+        try(Connection c=connections.getConnection()){
+            boolean acquired=false;
+            try(PreparedStatement p=c.prepareStatement("SELECT GET_LOCK('eitms_sla_notification_worker',0)")){
+                try(ResultSet r=p.executeQuery()){acquired=r.next()&&r.getInt(1)==1;}
+            }
+            if(!acquired)return;
+            try{evaluateNotifications();}
+            finally{try(PreparedStatement p=c.prepareStatement("SELECT RELEASE_LOCK('eitms_sla_notification_worker')")){
+                p.executeQuery().close();}}
+        }
+    }
+
+    /** Serializes retries for one ticket; the ticket lock and notification writes commit together. */
+    private void evaluateTicketNotifications(long ticketId,SlaEscalationPolicy policy)throws SQLException{
+        try(Connection c=connections.getConnection()){
+            c.setAutoCommit(false);
+            try(PreparedStatement lock=c.prepareStatement("SELECT ticket_id FROM tickets WHERE ticket_id=? FOR UPDATE")){
+                lock.setLong(1,ticketId);try(ResultSet r=lock.executeQuery()){if(!r.next()){c.rollback();return;}}
+            }
+            String sql="""
+                SELECT t.ticket_number,t.requester_user_id,t.receiving_department_id,t.priority_code,
+                       t.current_status,snap.target_seconds,snap.captured_at,dl.effective_deadline_at,
+                       ta.assignee_user_id
+                FROM tickets t JOIN ticket_sla_snapshots snap ON snap.ticket_id=t.ticket_id
+                JOIN ticket_sla_deadlines dl ON dl.ticket_id=t.ticket_id
+                LEFT JOIN ticket_assignments ta ON ta.ticket_id=t.ticket_id AND ta.ended_at IS NULL
+                WHERE t.ticket_id=? AND t.current_status NOT IN ('CLOSED','REJECTED')
+                """;
+            try(PreparedStatement p=c.prepareStatement(sql)){p.setLong(1,ticketId);try(ResultSet r=p.executeQuery()){
+                if(r.next()){
+                    Timestamp start=r.getTimestamp("captured_at"),deadline=r.getTimestamp("effective_deadline_at");
+                    int target=r.getInt("target_seconds");
+                    SlaStatus status=SlaStatus.calculate(ticketId,start,target,deadline,Instant.now());
+                    if(status.consumedPercent()>=policy.warningPercent()){
+                        String threshold=status.breached()?"SLA_BREACH":status.consumedPercent()>=policy.criticalPercent()?"SLA_90_PERCENT":"SLA_75_PERCENT";
+                        long assignee=r.getLong("assignee_user_id");if(r.wasNull())assignee=0;
+                        notifyOnce(c,ticketId,threshold,status,r.getLong("requester_user_id"),assignee,
+                                r.getLong("receiving_department_id"),r.getString("ticket_number"));
+                        if(status.breached()) escalateOnce(c,ticketId,r.getString("ticket_number"),
+                                r.getString("priority_code"),r.getLong("receiving_department_id"),
+                                r.getLong("requester_user_id"),assignee,status,policy);
+                    }
+                }
+            }}
+            c.commit();
+        }catch(SQLException|RuntimeException ex){throw ex;}
     }
 
     private void notifyOnce(Connection connection, long ticketId, String threshold,
@@ -405,6 +429,67 @@ public final class SlaManagementDao {
         if (hodId != null) {
             insertNotification(connection, hodId, ticketId, threshold, title, message);
         }
+    }
+
+    private void escalateOnce(Connection c,long ticketId,String number,String priority,long department,
+                              long requester,long assignee,SlaStatus status,SlaEscalationPolicy policy)throws SQLException{
+        Long hod=findActiveHod(c,department);
+        String type="SLA_ESCALATION_"+priority;
+        if(notificationExists(c,ticketId,type))return;
+        String title="SLA escalation: "+priority+" overdue";
+        String message="Ticket "+number+" is overdue by "+status.overdueSeconds()+" seconds.";
+        insertNotification(c,requester,ticketId,type,title,message);
+        if(assignee>0)insertNotification(c,assignee,ticketId,type,title,message);
+        if(hod!=null)insertNotification(c,hod,ticketId,type,title,message);
+        if("P1".equals(priority)&&policy.notifyAdminsForCritical()){
+            for(long admin:activeAdmins(c))insertNotification(c,admin,ticketId,"SLA_CRITICAL_ADMIN_ESCALATION",
+                    "Critical ticket overdue",message);
+        }
+    }
+
+    public SlaEscalationPolicy escalationPolicy()throws SQLException{
+        try(Connection c=connections.getConnection();PreparedStatement p=c.prepareStatement("SELECT "+
+                "COALESCE(JSON_VALUE(setting_value,'$.warningPercent'),75),"+
+                "COALESCE(JSON_VALUE(setting_value,'$.criticalPercent'),90),"+
+                "COALESCE(JSON_VALUE(setting_value,'$.notifyAdminsForCritical'),true) "+
+                "FROM system_settings WHERE setting_key='sla_escalation_policy'" );ResultSet r=p.executeQuery()){
+            if(!r.next())return new SlaEscalationPolicy(75,90,true);
+            return new SlaEscalationPolicy(r.getInt(1),r.getInt(2),r.getBoolean(3));
+        }
+    }
+
+    public void saveEscalationPolicy(long actorId,int warning,int critical,boolean notifyAdmins)throws SQLException{
+        if(warning<1||warning>=critical||critical>99)throw new SQLException("Escalation thresholds must be ordered percentages from 1 to 99.");
+        try(Connection c=connections.getConnection()){
+            c.setAutoCommit(false);
+            try(PreparedStatement p=c.prepareStatement("INSERT INTO system_settings(setting_key,setting_value,description,updated_by_user_id) "+
+                    "VALUES('sla_escalation_policy',JSON_OBJECT('warningPercent',?,'criticalPercent',?,'notifyAdminsForCritical',?),"+
+                    "'SLA notification and escalation thresholds',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),"+
+                    "updated_by_user_id=VALUES(updated_by_user_id)")){
+                p.setInt(1,warning);p.setInt(2,critical);p.setBoolean(3,notifyAdmins);p.setLong(4,actorId);p.executeUpdate();
+            }
+            try(PreparedStatement p=c.prepareStatement("INSERT INTO system_audit_events(actor_user_id,event_code,entity_type,previous_value,new_value,remarks) "+
+                    "VALUES(?,'SLA_ESCALATION_POLICY_UPDATED','SYSTEM_SETTING',NULL,JSON_OBJECT('warningPercent',?,'criticalPercent',?,'notifyAdminsForCritical',?),"+
+                    "'Administrator updated SLA escalation thresholds')")){
+                p.setLong(1,actorId);p.setInt(2,warning);p.setInt(3,critical);p.setBoolean(4,notifyAdmins);p.executeUpdate();
+            }
+            c.commit();
+        }
+    }
+
+    private boolean notificationExists(Connection c,long ticket,String type)throws SQLException{
+        try(PreparedStatement p=c.prepareStatement("SELECT 1 FROM notifications WHERE ticket_id=? AND notification_type=? LIMIT 1")){
+            p.setLong(1,ticket);p.setString(2,type);try(ResultSet r=p.executeQuery()){return r.next();}}
+    }
+    private List<Long> activeAdmins(Connection c)throws SQLException{
+        List<Long> ids=new ArrayList<>();String sql="""
+            SELECT DISTINCT u.user_id FROM users u JOIN user_role_assignments r ON r.user_id=u.user_id
+            WHERE u.account_status='ACTIVE' AND r.role_code='ADMIN' AND r.scope_type='ORGANIZATION'
+              AND r.revoked_at IS NULL AND r.assigned_at<=UTC_TIMESTAMP(6)
+              AND (r.valid_until IS NULL OR r.valid_until>UTC_TIMESTAMP(6))
+            """;
+        try(PreparedStatement p=c.prepareStatement(sql);ResultSet r=p.executeQuery()){while(r.next())ids.add(r.getLong(1));}
+        return ids;
     }
 
     private Long findActiveHod(Connection connection, long departmentId) throws SQLException {

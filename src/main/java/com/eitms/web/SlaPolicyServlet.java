@@ -49,6 +49,7 @@ public final class SlaPolicyServlet extends HttpServlet {
             request.setAttribute("priorityInterruptionPolicy",new PriorityInterruptionService(
                     connections,new HodWorkflowDao(connections),new TechnicianWorkflowDao(connections),
                     new PriorityInterruptionDao(connections)).policy(user,access));
+            request.setAttribute("slaEscalationPolicy",service.escalationPolicy(user,access));
             request.setAttribute(WebAttributes.CSRF_TOKEN,
                     CsrfTokens.ensure(request.getSession(true)));
             request.getRequestDispatcher("/WEB-INF/views/admin-sla.jsp").forward(request, response);
@@ -73,6 +74,13 @@ public final class SlaPolicyServlet extends HttpServlet {
         }
         try {
             var connections = WebSupport.database(getServletContext());
+            if("UPDATE_ESCALATION_POLICY".equals(request.getParameter("action"))){
+                int warning=Integer.parseInt(request.getParameter("warningPercent"));
+                int critical=Integer.parseInt(request.getParameter("criticalPercent"));
+                new SlaManagementService(connections,new SlaManagementDao(connections),new HodWorkflowDao(connections))
+                        .updateEscalationPolicy(user,access,warning,critical,"true".equals(request.getParameter("notifyAdmins")));
+                response.sendRedirect(request.getContextPath()+"/admin/sla");return;
+            }
             if("UPDATE_INTERRUPTION_POLICY".equals(request.getParameter("action"))){
                 int gap=Integer.parseInt(request.getParameter("minimumRankGap"));
                 new PriorityInterruptionService(connections,new HodWorkflowDao(connections),
