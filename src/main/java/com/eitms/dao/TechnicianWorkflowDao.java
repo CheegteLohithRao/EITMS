@@ -42,19 +42,19 @@ public final class TechnicianWorkflowDao {
                     COALESCE(SUM(t.current_status = 'ASSIGNED' AND %s), 0) AS accepted_awaiting_work,
                     COALESCE(SUM(t.current_status = 'IN_PROGRESS'), 0) AS in_progress,
                     COALESCE(SUM(t.current_status = 'ON_HOLD'), 0) AS on_hold,
-                    COALESCE(SUM(t.current_status = 'RESOLVED'
+                    COALESCE(SUM(t.current_status = 'PENDING_VERIFICATION'
                         AND (SELECT r.verification_status FROM ticket_resolutions r
                              WHERE r.ticket_id = t.ticket_id
                              ORDER BY r.resolved_at DESC, r.resolution_id DESC LIMIT 1) = 'PENDING'), 0)
                         AS resolved_awaiting_verification,
                     COALESCE(SUM(t.current_status IN
-                        ('ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION')
+                        ('ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION','REOPENED')
                         AND t.priority_code = 'P1'), 0) AS critical_assignments,
                     COALESCE(SUM(t.current_status IN
-                        ('ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION')
+                        ('ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION','REOPENED')
                         AND t.priority_code = 'P2'), 0) AS high_assignments,
                     COALESCE(SUM(t.current_status IN
-                        ('ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION')
+                        ('ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION','REOPENED')
                         AND deadline.effective_deadline_at < UTC_TIMESTAMP(6)), 0) AS overdue
                 FROM ticket_assignments a
                 JOIN tickets t ON t.ticket_id = a.ticket_id
@@ -136,7 +136,7 @@ public final class TechnicianWorkflowDao {
         StringBuilder where = new StringBuilder(activeAssignmentScope("a", departments));
         parameters.add(userId);
         parameters.addAll(departments.stream().sorted().toList());
-        where.append(" AND t.current_status IN ('ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION')");
+        where.append(" AND t.current_status IN ('ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION','REOPENED')");
         if (!filter.ticketReference().isEmpty()) {
             where.append(" AND t.ticket_number LIKE ?");
             parameters.add("%" + filter.ticketReference() + "%");
@@ -237,21 +237,24 @@ public final class TechnicianWorkflowDao {
     public TechnicianTicketDetails findDetails(long ticketId, long userId, AccessContext access)
             throws SQLException {
         long departmentId;
+        long requesterUserId;
         try (Connection connection = connections.getConnection();
              PreparedStatement statement = connection.prepareStatement(
-                     "SELECT receiving_department_id FROM tickets WHERE ticket_id = ?")) {
+                     "SELECT receiving_department_id, requester_user_id FROM tickets WHERE ticket_id = ?")) {
             statement.setLong(1, ticketId);
             try (ResultSet result = statement.executeQuery()) {
                 if (!result.next()) {
                     return null;
                 }
                 departmentId = result.getLong(1);
+                requesterUserId = result.getLong(2);
             }
         }
         boolean hodView = access.departmentsForRole("HOD").contains(departmentId);
         boolean technicianView = access.departmentsForRole("TECHNICIAN").contains(departmentId)
                 && hasAssignmentHistory(ticketId, userId, departmentId);
-        if (!hodView && !technicianView) {
+        boolean requesterView = requesterUserId == userId;
+        if (!hodView && !technicianView && !requesterView) {
             return null;
         }
 
@@ -263,7 +266,8 @@ public final class TechnicianWorkflowDao {
                 && current.getAssignmentId() > 0
                 && currentAssigneeId(ticketId, current.getAssignmentId()) == userId
                 && access.departmentsForRole("TECHNICIAN").contains(departmentId);
-        List<TechnicianWorkLogEntry> logs = workLogs(ticketId, hodView ? null : userId);
+        boolean workerScopedView = technicianView && !hodView && !requesterView;
+        List<TechnicianWorkLogEntry> logs = workLogs(ticketId, workerScopedView ? userId : null);
         List<TechnicianTicketDetails.HoldInterval> holds = holdIntervals(ticketId);
         List<TechnicianTicketDetails.Resolution> resolutions = resolutions(ticketId);
         return new TechnicianTicketDetails(
@@ -708,9 +712,12 @@ public final class TechnicianWorkflowDao {
             throws SQLException {
         String sql = """
                 SELECT resolver.full_name AS technician_name, resolution.resolution_summary,
-                       resolution.resolved_at, resolution.verification_status
+                       resolution.resolved_at, resolution.verification_status,
+                       verifier.full_name AS verifier_name, resolution.verified_at,
+                       resolution.verification_remarks
                 FROM ticket_resolutions resolution
                 JOIN users resolver ON resolver.user_id = resolution.resolved_by_user_id
+                LEFT JOIN users verifier ON verifier.user_id = resolution.verified_by_user_id
                 WHERE resolution.ticket_id = ?
                 ORDER BY resolution.resolved_at, resolution.resolution_id
                 """;
@@ -724,7 +731,10 @@ public final class TechnicianWorkflowDao {
                             result.getString("technician_name"),
                             result.getString("resolution_summary"),
                             result.getTimestamp("resolved_at"),
-                            result.getString("verification_status")));
+                            result.getString("verification_status"),
+                            result.getString("verifier_name"),
+                            result.getTimestamp("verified_at"),
+                            result.getString("verification_remarks")));
                 }
             }
         }

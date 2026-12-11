@@ -19,6 +19,9 @@
     <c:if test="${canSubmit}">
         <a class="btn btn-primary" href="${pageContext.request.contextPath}/tickets/new">Submit a ticket</a>
     </c:if>
+    <c:if test="${isOrganizationAdmin}">
+        <a class="btn btn-outline-primary" href="${pageContext.request.contextPath}/admin/sla">Manage SLA policies</a>
+    </c:if>
 </section>
 
 <section class="row g-3 mb-4" aria-label="Ticket totals">
@@ -75,6 +78,19 @@
             <div class="col-6 col-md-4 col-lg"><a class="text-decoration-none text-dark" href="${pageContext.request.contextPath}/tickets?status=REJECTED"><div class="stat-card h-100"><div class="stat-label">Rejected</div><div class="stat-value"><c:out value="${hodStats.rejected}"/></div></div></a></div>
             <div class="col-6 col-md-4 col-lg"><a class="text-decoration-none text-dark" href="${pageContext.request.contextPath}/tickets?priority=P1"><div class="stat-card h-100"><div class="stat-label">Critical &amp; High</div><div class="stat-value"><c:out value="${hodStats.criticalAndHigh}"/></div></div></a></div>
         </div>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-4 mb-2">
+            <h3 class="h6 mb-0">Technician workload</h3>
+            <a class="btn btn-outline-primary btn-sm" href="${pageContext.request.contextPath}/hod/interruption">Manage workload and interruptions</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0"><thead><tr><th>Technician</th><th>Active</th><th>P1</th><th>P2</th><th>Interrupted</th><th>Completed</th></tr></thead>
+                <tbody><c:forEach var="worker" items="${technicianWorkloads}"><tr>
+                    <td><c:out value="${worker.fullName}"/></td><td><c:out value="${worker.activeAssignments}"/></td>
+                    <td><c:out value="${worker.criticalAssignments}"/></td><td><c:out value="${worker.highAssignments}"/></td>
+                    <td><c:out value="${worker.interruptedAssignments}"/></td><td><c:out value="${worker.completedAssignments}"/></td>
+                </tr></c:forEach></tbody>
+            </table>
+        </div>
     </section>
 </c:if>
 
@@ -95,6 +111,31 @@
                         <td><c:out value="${ticket.subject}"/></td>
                         <td><c:out value="${ticket.requestingDepartment}"/></td>
                         <td><c:out value="${ticket.approvalStage}"/></td>
+                    </tr>
+                </c:forEach>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</c:if>
+
+<c:if test="${not empty pendingVerifications}">
+    <section class="content-card mb-4">
+        <h2 class="h5 mb-3">Resolutions awaiting your verification</h2>
+        <p class="form-hint">Accept a resolution to close its ticket, or reject it with a required explanation.</p>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead><tr><th>Reference</th><th>Subject</th><th>Receiving department</th><th>Status</th></tr></thead>
+                <tbody>
+                <c:forEach var="ticket" items="${pendingVerifications}">
+                    <c:url var="ticketUrl" value="/tickets/view">
+                        <c:param name="id" value="${ticket.ticketId}"/>
+                    </c:url>
+                    <tr>
+                        <td><a class="ticket-link" href="${ticketUrl}"><c:out value="${ticket.ticketNumber}"/></a></td>
+                        <td><c:out value="${ticket.subject}"/></td>
+                        <td><c:out value="${ticket.receivingDepartment}"/></td>
+                        <td><c:out value="${ticket.status}"/></td>
                     </tr>
                 </c:forEach>
                 </tbody>

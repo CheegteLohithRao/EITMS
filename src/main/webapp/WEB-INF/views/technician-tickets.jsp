@@ -17,7 +17,7 @@
             <label class="form-label" for="status">Status</label>
             <select class="form-select" id="status" name="status">
                 <option value="">All active statuses</option>
-                <c:forEach var="status" items="${['ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION']}">
+                <c:forEach var="status" items="${['ASSIGNED','IN_PROGRESS','ON_HOLD','RESOLVED','PENDING_VERIFICATION','REOPENED']}">
                     <option value="<c:out value='${status}'/>" <c:if test="${filter.status eq status}">selected</c:if>><c:out value="${status}"/></option>
                 </c:forEach>
             </select>

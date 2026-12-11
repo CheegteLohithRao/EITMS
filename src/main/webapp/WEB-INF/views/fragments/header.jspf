@@ -20,6 +20,7 @@
                 <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/tickets">Tickets</a>
                 <c:if test="${isHod}">
                     <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/approvals">Approvals</a>
+                    <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/hod/interruption">Workload</a>
                 </c:if>
                 <c:if test="${isTechnician}">
                     <a class="btn btn-outline-light btn-sm" href="${pageContext.request.contextPath}/technician">Technician</a>

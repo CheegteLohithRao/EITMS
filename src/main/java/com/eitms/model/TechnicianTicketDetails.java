@@ -164,13 +164,25 @@ public final class TechnicianTicketDetails {
         private final String summary;
         private final Timestamp resolvedAt;
         private final String verificationStatus;
+        private final String verifiedByName;
+        private final Timestamp verifiedAt;
+        private final String verificationRemarks;
 
         public Resolution(String technicianName, String summary, Timestamp resolvedAt,
                           String verificationStatus) {
+            this(technicianName, summary, resolvedAt, verificationStatus, null, null, null);
+        }
+
+        public Resolution(String technicianName, String summary, Timestamp resolvedAt,
+                          String verificationStatus, String verifiedByName,
+                          Timestamp verifiedAt, String verificationRemarks) {
             this.technicianName = technicianName;
             this.summary = summary;
             this.resolvedAt = resolvedAt;
             this.verificationStatus = verificationStatus;
+            this.verifiedByName = verifiedByName;
+            this.verifiedAt = verifiedAt;
+            this.verificationRemarks = verificationRemarks;
         }
 
         public String getTechnicianName() {
@@ -187,6 +199,18 @@ public final class TechnicianTicketDetails {
 
         public String getVerificationStatus() {
             return verificationStatus;
+        }
+
+        public String getVerifiedByName() {
+            return verifiedByName;
+        }
+
+        public Timestamp getVerifiedAt() {
+            return verifiedAt;
+        }
+
+        public String getVerificationRemarks() {
+            return verificationRemarks;
         }
     }
 }

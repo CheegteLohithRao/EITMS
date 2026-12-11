@@ -1,9 +1,12 @@
 package com.eitms.web;
 
 import com.eitms.dao.TechnicianWorkflowDao;
+import com.eitms.dao.HodWorkflowDao;
+import com.eitms.dao.PriorityInterruptionDao;
 import com.eitms.model.TechnicianDashboardStats;
 import com.eitms.security.AccessContext;
 import com.eitms.security.SessionUser;
+import com.eitms.service.PriorityInterruptionService;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
@@ -38,6 +41,11 @@ public final class TechnicianDashboardServlet extends HttpServlet {
             TechnicianDashboardStats stats = dao.dashboardStats(user.getUserId(), departments);
             request.setAttribute("technicianStats", stats);
             request.setAttribute("recentWorkActivity", dao.recentWorkActivity(user.getUserId(), departments));
+            request.setAttribute("interruptionHistory", new PriorityInterruptionService(
+                    WebSupport.database(getServletContext()),new HodWorkflowDao(WebSupport.database(getServletContext())),
+                    dao,new PriorityInterruptionDao(WebSupport.database(getServletContext())))
+                    .technicianHistory(user,access));
+            request.setAttribute("csrfToken",com.eitms.security.CsrfTokens.ensure(request.getSession(true)));
             request.getRequestDispatcher("/WEB-INF/views/technician-dashboard.jsp").forward(request, response);
         } catch (SQLException exception) {
             LOGGER.log(Level.SEVERE, "Unable to load technician dashboard.", exception);

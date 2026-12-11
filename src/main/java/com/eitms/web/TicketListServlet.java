@@ -42,6 +42,8 @@ public final class TicketListServlet extends HttpServlet {
                     TicketVisibility.from(user.getUserId(), access), filter, page));
             request.setAttribute("filter", filter);
             request.setAttribute("canSubmit", access.canSubmitFor(user.getHomeDepartmentId()));
+            request.setAttribute("pendingVerifications",
+                    dao.findPendingVerifications(user.getUserId()));
 
             HttpSession session = request.getSession(false);
             if (session != null) {

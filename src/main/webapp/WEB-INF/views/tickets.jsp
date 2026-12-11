@@ -13,6 +13,28 @@
     </div>
 </c:if>
 
+<c:if test="${not empty pendingVerifications}">
+    <section class="content-card mb-4">
+        <h2 class="h5 mb-3">Resolutions awaiting verification</h2>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead><tr><th>Reference</th><th>Subject</th><th>Receiving department</th><th>Status</th></tr></thead>
+                <tbody>
+                <c:forEach var="ticket" items="${pendingVerifications}">
+                    <c:url var="ticketUrl" value="/tickets/view"><c:param name="id" value="${ticket.ticketId}"/></c:url>
+                    <tr>
+                        <td><a class="ticket-link" href="${ticketUrl}"><c:out value="${ticket.ticketNumber}"/></a></td>
+                        <td><c:out value="${ticket.subject}"/></td>
+                        <td><c:out value="${ticket.receivingDepartment}"/></td>
+                        <td><c:out value="${ticket.status}"/></td>
+                    </tr>
+                </c:forEach>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</c:if>
+
 <section class="content-card">
     <form method="get" action="${pageContext.request.contextPath}/tickets" class="row g-3 align-items-end mb-4">
         <div class="col-12 col-md-5">

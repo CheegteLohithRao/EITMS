@@ -680,6 +680,37 @@ public final class HodWorkflowDao {
 
     // --- Transactional locking & mutation helpers (used inside Service transactions) ---
 
+    public Long findActiveDepartmentHead(Connection connection, long departmentId)
+            throws SQLException {
+        String sql = """
+                SELECT ura.user_id
+                FROM user_role_assignments ura
+                JOIN users u ON u.user_id = ura.user_id
+                WHERE ura.role_code = 'HOD'
+                  AND ura.scope_type = 'DEPARTMENT'
+                  AND ura.department_id = ?
+                  AND ura.revoked_at IS NULL
+                  AND ura.assigned_at <= UTC_TIMESTAMP(6)
+                  AND (ura.valid_until IS NULL OR ura.valid_until > UTC_TIMESTAMP(6))
+                  AND u.account_status = 'ACTIVE'
+                LIMIT 2
+                """;
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, departmentId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                long hodId = rs.getLong(1);
+                if (rs.next()) {
+                    throw new SQLException(
+                            "More than one active HoD is configured for the receiving department.");
+                }
+                return hodId;
+            }
+        }
+    }
+
     public LockedTicket lockTicket(Connection connection, long ticketId) throws SQLException {
         String sql = """
                 SELECT ticket_id, ticket_number, requesting_department_id, receiving_department_id,

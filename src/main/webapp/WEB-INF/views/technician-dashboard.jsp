@@ -22,6 +22,29 @@
     <div class="col-6 col-lg-3"><a class="text-decoration-none text-dark" href="${pageContext.request.contextPath}/technician/tickets?overdue=true"><div class="stat-card h-100"><div class="stat-label">Overdue assignments</div><div class="stat-value"><c:out value="${technicianStats.overdue}"/></div></div></a></div>
 </section>
 
+<section class="content-card mb-4">
+    <h2 class="h5 mb-3">Priority interruptions</h2>
+    <c:choose><c:when test="${empty interruptionHistory}">
+        <p class="text-secondary mb-0">No priority interruptions have been recorded.</p>
+    </c:when><c:otherwise>
+        <div class="table-responsive"><table class="table table-hover align-middle mb-0">
+            <thead><tr><th>Interrupted ticket</th><th>Priority ticket</th><th>Reason</th><th>Started</th><th>State</th><th>Action</th></tr></thead>
+            <tbody><c:forEach var="item" items="${interruptionHistory}"><tr>
+                <td><a href="${pageContext.request.contextPath}/tickets/view?id=${item.pausedTicketId}"><c:out value="${item.pausedTicketNumber}"/></a> <span class="badge text-bg-secondary"><c:out value="${item.pausedPriority}"/></span></td>
+                <td><a href="${pageContext.request.contextPath}/tickets/view?id=${item.higherPriorityTicketId}"><c:out value="${item.higherTicketNumber}"/></a> <span class="badge text-bg-danger"><c:out value="${item.higherPriority}"/></span></td>
+                <td><c:out value="${item.reason}"/></td><td><c:out value="${item.startedAt}"/></td>
+                <td><c:out value="${item.status}"/><c:if test="${not empty item.resolvedAt}"> · Higher ticket resolved <c:out value="${item.resolvedAt}"/></c:if></td>
+                <td><c:if test="${item.active and not empty item.resolvedAt}"><form method="post" action="${pageContext.request.contextPath}/technician/action" class="d-flex gap-2">
+                    <input type="hidden" name="_csrf" value="<c:out value='${sessionScope["eitms.csrfToken"]}'/>">
+                    <input type="hidden" name="action" value="RESUME_INTERRUPTED"><input type="hidden" name="ticketId" value="${item.pausedTicketId}">
+                    <input class="form-control form-control-sm" name="remark" maxlength="2000" placeholder="Resumption note" required>
+                    <button class="btn btn-primary btn-sm" type="submit">Resume</button>
+                </form></c:if><c:if test="${item.active and empty item.resolvedAt}"><span class="text-secondary">Waiting for higher priority ticket</span></c:if></td>
+            </tr></c:forEach></tbody>
+        </table></div>
+    </c:otherwise></c:choose>
+</section>
+
 <section class="content-card">
     <h2 class="h5 mb-3">Recent work activity</h2>
     <c:choose>

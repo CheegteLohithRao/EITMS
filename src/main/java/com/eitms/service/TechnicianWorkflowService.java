@@ -2,6 +2,7 @@ package com.eitms.service;
 
 import com.eitms.config.DatabaseConnectionProvider;
 import com.eitms.dao.HodWorkflowDao;
+import com.eitms.dao.PriorityInterruptionDao;
 import com.eitms.dao.TechnicianWorkflowDao;
 import com.eitms.security.AccessContext;
 import com.eitms.security.SessionUser;
@@ -18,6 +19,7 @@ public final class TechnicianWorkflowService {
     private final DatabaseConnectionProvider connections;
     private final HodWorkflowDao hodDao;
     private final TechnicianWorkflowDao technicianDao;
+    private final PriorityInterruptionDao interruptionDao;
 
     public TechnicianWorkflowService(DatabaseConnectionProvider connections,
                                      HodWorkflowDao hodDao,
@@ -25,6 +27,7 @@ public final class TechnicianWorkflowService {
         this.connections = connections;
         this.hodDao = hodDao;
         this.technicianDao = technicianDao;
+        this.interruptionDao = new PriorityInterruptionDao(connections);
     }
 
     public void accept(SessionUser actor, AccessContext access, long ticketId, long assignmentId)
@@ -48,7 +51,11 @@ public final class TechnicianWorkflowService {
     public void startWork(SessionUser actor, AccessContext access, long ticketId, long assignmentId)
             throws SQLException, WorkflowActionException {
         execute(actor, access, ticketId, assignmentId, (connection, ticket, assignment, now) -> {
-            requireStatus(ticket.currentStatus(), "ASSIGNED", "Only an assigned ticket can be started.");
+            if (!"ASSIGNED".equals(ticket.currentStatus())
+                    && !"REOPENED".equals(ticket.currentStatus())) {
+                throw new WorkflowActionException(
+                        "Only an assigned or reopened ticket can be started.");
+            }
             if (!technicianDao.isAccepted(connection, ticketId, assignmentId)) {
                 throw new WorkflowActionException("Accept this assignment before starting work.");
             }
@@ -60,7 +67,7 @@ public final class TechnicianWorkflowService {
                     actor.getUserId(), now);
             technicianDao.updateTicketStatus(connection, ticketId, "IN_PROGRESS", now);
             writeEvent(connection, actor, ticketId, assignmentId, "TECHNICIAN_WORK_STARTED",
-                    "ASSIGNED", "IN_PROGRESS", "Technician started work.", null, now);
+                    ticket.currentStatus(), "IN_PROGRESS", "Technician started work.", null, now);
             notifyRequester(connection, actor.getUserId(), ticketId, ticket.requesterUserId(),
                     "TICKET_WORK_STARTED", "Work started",
                     "Work has started on ticket " + ticket.ticketNumber() + ".", now);
@@ -120,6 +127,8 @@ public final class TechnicianWorkflowService {
         String normalized = requiredText(remark, 2000, "A resumption remark is required.");
         execute(actor, access, ticketId, assignmentId, (connection, ticket, assignment, now) -> {
             requireStatus(ticket.currentStatus(), "ON_HOLD", "Only an on-hold ticket can be resumed.");
+            if(interruptionDao.hasActiveInterruption(connection,ticketId,actor.getUserId()))
+                throw new WorkflowActionException("This ticket is paused by a priority interruption. Use the interruption resume action after the higher priority ticket is resolved.");
             technicianDao.closeHoldInterval(connection, ticketId, normalized, now);
             technicianDao.updateTicketStatus(connection, ticketId, "IN_PROGRESS", now);
             writeEvent(connection, actor, ticketId, assignmentId, "TECHNICIAN_WORK_RESUMED",
@@ -145,10 +154,11 @@ public final class TechnicianWorkflowService {
                     "Only an in-progress ticket can be submitted as resolved.");
             long resolutionId = technicianDao.insertResolution(connection, ticketId, assignmentId,
                     actor.getUserId(), resolution, now);
-            technicianDao.updateTicketStatus(connection, ticketId, "RESOLVED", now);
+            technicianDao.updateTicketStatus(connection, ticketId, "PENDING_VERIFICATION", now);
             writeEvent(connection, actor, ticketId, assignmentId, "TECHNICIAN_RESOLVED",
-                    "IN_PROGRESS", "RESOLVED", "Resolution submitted for verification.",
+                    "IN_PROGRESS", "PENDING_VERIFICATION", "Resolution submitted for verification.",
                     resolutionId, now);
+            interruptionDao.recordHigherTicketResolved(connection,ticketId,actor.getUserId(),now);
             notifyRequesterAndHod(connection, actor.getUserId(), ticket, assignment,
                     "TICKET_RESOLVED", "Resolution submitted",
                     "Ticket " + ticket.ticketNumber()

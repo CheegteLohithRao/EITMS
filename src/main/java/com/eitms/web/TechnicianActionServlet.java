@@ -2,9 +2,11 @@ package com.eitms.web;
 
 import com.eitms.dao.HodWorkflowDao;
 import com.eitms.dao.TechnicianWorkflowDao;
+import com.eitms.dao.PriorityInterruptionDao;
 import com.eitms.security.AccessContext;
 import com.eitms.security.SessionUser;
 import com.eitms.service.TechnicianWorkflowService;
+import com.eitms.service.PriorityInterruptionService;
 import com.eitms.service.WorkflowActionException;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -37,10 +39,13 @@ public final class TechnicianActionServlet extends HttpServlet {
         }
 
         long ticketId;
-        long assignmentId;
+        long assignmentId = 0;
+        String action = request.getParameter("action");
         try {
             ticketId = parsePositive(request.getParameter("ticketId"));
-            assignmentId = parsePositive(request.getParameter("assignmentId"));
+            if (!"RESUME_INTERRUPTED".equals(action)) {
+                assignmentId = parsePositive(request.getParameter("assignmentId"));
+            }
         } catch (NumberFormatException exception) {
             response.sendError(HttpServletResponse.SC_BAD_REQUEST);
             return;
@@ -50,8 +55,11 @@ public final class TechnicianActionServlet extends HttpServlet {
             var connections = WebSupport.database(getServletContext());
             TechnicianWorkflowService service = new TechnicianWorkflowService(
                     connections, new HodWorkflowDao(connections), new TechnicianWorkflowDao(connections));
-            String action = request.getParameter("action");
             switch (action == null ? "" : action) {
+                case "RESUME_INTERRUPTED" -> new PriorityInterruptionService(connections,
+                        new HodWorkflowDao(connections), new TechnicianWorkflowDao(connections),
+                        new PriorityInterruptionDao(connections)).resume(user, access, ticketId,
+                        request.getParameter("remark"));
                 case "ACCEPT" -> service.accept(user, access, ticketId, assignmentId);
                 case "START" -> service.startWork(user, access, ticketId, assignmentId);
                 case "WORK_LOG" -> service.addWorkLog(user, access, ticketId, assignmentId,
@@ -122,6 +130,7 @@ public final class TechnicianActionServlet extends HttpServlet {
             case "HOLD" -> "Ticket placed on hold and the requester and HoD notified.";
             case "RESUME" -> "Work resumed and the requester and HoD notified.";
             case "RESOLVE" -> "Resolution submitted for verification; the requester and HoD notified.";
+            case "RESUME_INTERRUPTED" -> "Interrupted work resumed and the SLA adjustment recorded.";
             default -> "Technician action completed.";
         };
     }

@@ -48,8 +48,10 @@ public final class TicketAssignmentService {
                 if (assignerRoleAssignmentId == null) {
                     throw new SecurityException("No active department HoD role assignment was found.");
                 }
-                if (!"APPROVED".equals(ticket.currentStatus())) {
-                    throw new WorkflowActionException("Only approved tickets can be assigned.");
+                if (!"APPROVED".equals(ticket.currentStatus())
+                        && !"REOPENED".equals(ticket.currentStatus())) {
+                    throw new WorkflowActionException(
+                            "Only approved or reopened tickets can be assigned.");
                 }
                 if (dao.hasActiveAssignment(connection, ticketId)) {
                     throw new WorkflowActionException("This ticket already has an active assignment.");

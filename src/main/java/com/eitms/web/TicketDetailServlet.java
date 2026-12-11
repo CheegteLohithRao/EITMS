@@ -3,6 +3,9 @@ package com.eitms.web;
 import com.eitms.dao.HodWorkflowDao;
 import com.eitms.dao.TechnicianWorkflowDao;
 import com.eitms.dao.TicketDao;
+import com.eitms.dao.RequesterWorkflowDao;
+import com.eitms.dao.SlaManagementDao;
+import com.eitms.dao.PriorityInterruptionDao;
 import com.eitms.model.TicketDetail;
 import com.eitms.model.TicketWorkflowContext;
 import com.eitms.security.AccessContext;
@@ -26,6 +29,7 @@ import java.util.logging.Logger;
 @WebServlet("/tickets/view")
 public final class TicketDetailServlet extends HttpServlet {
     private static final Logger LOGGER = Logger.getLogger(TicketDetailServlet.class.getName());
+
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response)
@@ -72,11 +76,23 @@ public final class TicketDetailServlet extends HttpServlet {
             boolean canAssign = isReceivingHodForTicket
                     && "APPROVED".equals(detail.getSummary().getStatus())
                     && physicalGateSatisfied;
+            RequesterWorkflowDao requesterDao = new RequesterWorkflowDao(connections);
+            boolean isRequester = requesterDao.isRequester(ticketId, user.getUserId());
+            boolean canVerifyRequester = isRequester
+                    && "PENDING_VERIFICATION".equals(detail.getSummary().getStatus());
+            boolean canReopenTicket = "CLOSED".equals(detail.getSummary().getStatus())
+                    && (isRequester
+                            || access.hasOrganizationRole("ADMIN")
+                            || isReceivingHodForTicket);
+            SlaManagementDao slaDao = new SlaManagementDao(connections);
+            var slaStatus = slaDao.loadTicketSla(ticketId);
 
             request.setAttribute("ticket", detail);
             request.setAttribute("history", dao.history(ticketId));
             request.setAttribute("workflow", workflow);
             request.setAttribute("technicianDetails", technicianDetails);
+            request.setAttribute("activePriorityInterruption",
+                    new PriorityInterruptionDao(connections).hasActiveInterruption(ticketId));
             request.setAttribute("attachments", hodDao.findAttachments(ticketId));
             request.setAttribute("approvalDecisions", hodDao.findApprovalDecisions(ticketId));
             request.setAttribute("canApprovePendingStage", canApprovePendingStage);
@@ -86,6 +102,11 @@ public final class TicketDetailServlet extends HttpServlet {
             request.setAttribute("eligibleAssignees",
                     canAssign ? hodDao.findEligibleAssignees(workflow.getReceivingDepartmentId()) : List.of());
             request.setAttribute("canSubmit", access.canSubmitFor(user.getHomeDepartmentId()));
+            request.setAttribute("canVerifyRequester", canVerifyRequester);
+            request.setAttribute("canReopenTicket", canReopenTicket);
+            request.setAttribute("slaStatus", slaStatus);
+            request.setAttribute("isOrganizationAdmin",
+                    access.hasOrganizationRole("ADMIN"));
             request.setAttribute(WebAttributes.CSRF_TOKEN, CsrfTokens.ensure(request.getSession(true)));
 
             HttpSession session = request.getSession(false);

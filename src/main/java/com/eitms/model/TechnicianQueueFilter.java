@@ -33,7 +33,7 @@ public record TechnicianQueueFilter(String ticketReference, String status, Strin
                                               String overdue) {
         String reference = bounded(ticketReference, 40);
         String currentStatus = allowed(status, "ASSIGNED", "IN_PROGRESS", "ON_HOLD",
-                "RESOLVED", "PENDING_VERIFICATION");
+                "RESOLVED", "PENDING_VERIFICATION", "REOPENED");
         String currentPriority = allowed(priority, "P1", "P2", "P3", "P4");
         String currentAssignmentState = allowed(assignmentState, "NEW", "ACCEPTED");
         LocalDate date = null;

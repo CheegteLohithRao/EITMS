@@ -204,6 +204,44 @@ public final class TicketDao {
         return List.copyOf(tickets);
     }
 
+    public List<TicketSummary> findPendingVerifications(long requesterUserId) throws SQLException {
+        String sql = """
+                SELECT t.ticket_id, t.ticket_number, t.current_status, t.priority_code,
+                       t.classification_code, rt.type_name, rev.subject,
+                       requesting.department_name AS requesting_department,
+                       receiving.department_name AS receiving_department, t.updated_at,
+                       COALESCE(doc.physical_document_required, FALSE) AS physical_document_required,
+                       COALESCE(doc.gate_status, 'NOT_REQUIRED') AS physical_gate_status
+                FROM tickets t
+                JOIN ticket_request_types rt ON rt.request_type_id = t.request_type_id
+                JOIN departments requesting ON requesting.department_id = t.requesting_department_id
+                JOIN departments receiving ON receiving.department_id = t.receiving_department_id
+                JOIN ticket_revisions rev
+                  ON rev.ticket_id = t.ticket_id
+                 AND rev.revision_number = (
+                     SELECT MAX(latest.revision_number)
+                     FROM ticket_revisions latest
+                     WHERE latest.ticket_id = t.ticket_id
+                 )
+                LEFT JOIN ticket_document_requirements doc ON doc.ticket_id = t.ticket_id
+                WHERE t.requester_user_id = ?
+                  AND t.current_status = 'PENDING_VERIFICATION'
+                ORDER BY t.updated_at DESC, t.ticket_id DESC
+                LIMIT 25
+                """;
+        List<TicketSummary> tickets = new ArrayList<>();
+        try (Connection connection = connections.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setLong(1, requesterUserId);
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    tickets.add(summary(result, null));
+                }
+            }
+        }
+        return List.copyOf(tickets);
+    }
+
     public TicketDetail findVisibleTicket(long ticketId, TicketVisibility visibility) throws SQLException {
         Predicate predicate = visiblePredicate(visibility);
         String sql = """

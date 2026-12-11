@@ -257,7 +257,7 @@
             </section>
         </c:if>
 
-        <c:if test="${not empty technicianDetails and technicianDetails.currentAssignmentForUser and summary.status eq 'ON_HOLD'}">
+        <c:if test="${not empty technicianDetails and technicianDetails.currentAssignmentForUser and summary.status eq 'ON_HOLD' and not activePriorityInterruption}">
             <section class="content-card mb-4">
                 <h2 class="h6">Resume work</h2>
                 <form method="post" action="${pageContext.request.contextPath}/technician/action" data-confirm="Resume work on this ticket? The requester and department HoD will be notified.">
@@ -324,8 +324,59 @@
                         <strong><c:out value="${resolution.verificationStatus}"/></strong>
                         <div class="history-meta"><c:out value="${resolution.technicianName}"/> &middot; <c:out value="${resolution.resolvedAt}"/></div>
                         <p class="small text-break mt-2 mb-0"><c:out value="${resolution.summary}"/></p>
+                        <c:if test="${not empty resolution.verifiedByName}">
+                            <div class="small text-secondary mt-2">
+                                Verified by <c:out value="${resolution.verifiedByName}"/>
+                                <c:if test="${not empty resolution.verifiedAt}"> at <c:out value="${resolution.verifiedAt}"/></c:if>
+                            </div>
+                        </c:if>
+                        <c:if test="${not empty resolution.verificationRemarks}">
+                            <p class="small text-break mt-1 mb-0">Verification remarks: <c:out value="${resolution.verificationRemarks}"/></p>
+                        </c:if>
                     </div>
                 </c:forEach>
+            </section>
+        </c:if>
+
+        <c:if test="${canVerifyRequester}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Requester verification</h2>
+                <p class="small text-secondary">Review the resolution details above. Accept the resolution or return it with an explanation.</p>
+                <form method="post" action="${pageContext.request.contextPath}/tickets/verification" class="mb-3">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="action" value="ACCEPT">
+                    <button class="btn btn-success w-100" type="submit">Accept resolution and close ticket</button>
+                </form>
+                <form method="post" action="${pageContext.request.contextPath}/tickets/verification">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="action" value="REJECT">
+                    <div class="mb-3">
+                        <label class="form-label" for="verificationRejectionReason">Rejection reason</label>
+                        <textarea class="form-control" id="verificationRejectionReason" name="reason"
+                                  rows="3" maxlength="2000" required></textarea>
+                    </div>
+                    <button class="btn btn-danger w-100" type="submit">Reject resolution</button>
+                </form>
+            </section>
+        </c:if>
+
+        <c:if test="${canReopenTicket}">
+            <section class="content-card mb-4">
+                <h2 class="h6">Reopen ticket</h2>
+                <p class="small text-secondary">Reopening preserves the original ticket, history, assignment, and SLA snapshot.</p>
+                <form method="post" action="${pageContext.request.contextPath}/tickets/verification">
+                    <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                    <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                    <input type="hidden" name="action" value="REOPEN">
+                    <div class="mb-3">
+                        <label class="form-label" for="reopenReason">Reopening reason</label>
+                        <textarea class="form-control" id="reopenReason" name="reason"
+                                  rows="3" maxlength="2000" required></textarea>
+                    </div>
+                    <button class="btn btn-outline-primary w-100" type="submit">Reopen ticket</button>
+                </form>
             </section>
         </c:if>
 
@@ -344,6 +395,34 @@
                 </c:choose>
             </section>
         </c:if>
+
+        <section class="content-card mb-4">
+            <h2 class="h6">SLA status</h2>
+            <c:choose>
+                <c:when test="${not empty slaStatus and not empty slaStatus.originalDeadline}">
+                    <dl class="row mb-0 small">
+                        <dt class="col-5">State</dt><dd class="col-7"><span class="badge ${slaStatus.state eq 'BREACHED' ? 'text-bg-danger' : (slaStatus.state eq 'CRITICAL' ? 'text-bg-warning' : 'text-bg-success')}"><c:out value="${slaStatus.state}"/></span></dd>
+                        <dt class="col-5">Consumed</dt><dd class="col-7"><c:out value="${slaStatus.consumedPercent}"/>%</dd>
+                        <dt class="col-5">Original deadline</dt><dd class="col-7"><c:out value="${slaStatus.originalDeadline}"/></dd>
+                        <dt class="col-5">Effective deadline</dt><dd class="col-7"><c:out value="${slaStatus.effectiveDeadline}"/></dd>
+                        <dt class="col-5">Remaining</dt><dd class="col-7"><c:out value="${slaStatus.remainingSeconds}"/> seconds</dd>
+                        <dt class="col-5">Overdue</dt><dd class="col-7 mb-0"><c:out value="${slaStatus.overdueSeconds}"/> seconds</dd>
+                    </dl>
+                    <c:if test="${isOrganizationAdmin or isReceivingHodForTicket}">
+                        <form method="post" action="${pageContext.request.contextPath}/tickets/sla-adjust" class="mt-3">
+                            <input type="hidden" name="_csrf" value="<c:out value='${csrfToken}'/>">
+                            <input type="hidden" name="ticketId" value="<c:out value='${summary.ticketId}'/>">
+                            <label class="form-label" for="slaAdjustmentSeconds">Authorised deadline adjustment (seconds)</label>
+                            <input class="form-control mb-2" id="slaAdjustmentSeconds" name="adjustmentSeconds" type="number" min="1" required>
+                            <label class="form-label" for="slaAdjustmentReason">Reason</label>
+                            <textarea class="form-control mb-2" id="slaAdjustmentReason" name="reason" maxlength="2000" rows="2" required></textarea>
+                            <button class="btn btn-outline-primary w-100" type="submit">Apply SLA adjustment</button>
+                        </form>
+                    </c:if>
+                </c:when>
+                <c:otherwise><p class="text-secondary small mb-0">No immutable SLA snapshot recorded.</p></c:otherwise>
+            </c:choose>
+        </section>
 
         <section class="content-card mb-4">
             <h2 class="h6">Physical documentation</h2>
@@ -408,7 +487,7 @@
             </section>
         </c:if>
 
-        <c:if test="${isReceivingHodForTicket and summary.status eq 'APPROVED'}">
+        <c:if test="${isReceivingHodForTicket and (summary.status eq 'APPROVED' or summary.status eq 'REOPENED')}">
             <section class="content-card">
                 <h2 class="h6">Assign ticket</h2>
                 <c:choose>
